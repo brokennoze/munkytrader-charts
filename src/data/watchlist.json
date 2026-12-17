@@ -1,0 +1,42 @@
+[
+  {
+    "symbol": "BTCUSD",
+    "name": "Bitcoin / U.S. Dollar",
+    "exchange": "COINBASE",
+    "price": 94250.0,
+    "change": 1840.5,
+    "changePercent": 1.99
+  },
+  {
+    "symbol": "ETHUSD",
+    "name": "Ethereum / U.S. Dollar",
+    "exchange": "COINBASE",
+    "price": 3420.75,
+    "change": -42.15,
+    "changePercent": -1.22
+  },
+  {
+    "symbol": "AAPL",
+    "name": "Apple Inc.",
+    "exchange": "NASDAQ",
+    "price": 248.12,
+    "change": 3.45,
+    "changePercent": 1.41
+  },
+  {
+    "symbol": "NVDA",
+    "name": "NVIDIA Corporation",
+    "exchange": "NASDAQ",
+    "price": 138.6,
+    "change": 4.2,
+    "changePercent": 3.12
+  },
+  {
+    "symbol": "EURUSD",
+    "name": "Euro / U.S. Dollar",
+    "exchange": "FX",
+    "price": 1.0542,
+    "change": -0.0018,
+    "changePercent": -0.17
+  }
+]
