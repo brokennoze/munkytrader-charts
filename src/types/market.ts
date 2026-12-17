@@ -23,8 +23,17 @@ export interface WatchlistItem {
  * Currently backed by local JSON files; swap this implementation
  * for a REST + WebSocket provider when connecting to a real-time API.
  */
+export interface PriceAlert {
+  id: string;
+  symbol: string;
+  condition: 'above' | 'below';
+  price: number;
+  triggered: boolean;
+}
+
 export interface MarketDataProvider {
   getWatchlist(): Promise<WatchlistItem[]>;
+  searchSymbols(query: string): Promise<WatchlistItem[]>;
   getCandles(symbol: string, timeframe: Timeframe): Promise<Candle[]>;
   subscribe(
     symbol: string,
