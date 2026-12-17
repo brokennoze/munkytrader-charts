@@ -2,7 +2,19 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Candle } from '../types/market';
 import { computeATR, computeMACD, computeRSI, computeStochastic } from '../stubs/indicators';
 
-export type OscillatorMode = 'rsi' | 'macd' | 'stoch' | 'atr' | 'cci' | 'willr' | 'obv' | 'mfi' | 'roc' | 'mom' | 'off';
+export type OscillatorMode =
+  | 'rsi'
+  | 'macd'
+  | 'stoch'
+  | 'atr'
+  | 'cci'
+  | 'willr'
+  | 'obv'
+  | 'mfi'
+  | 'roc'
+  | 'mom'
+  | 'technicals'
+  | 'off';
 
 interface OscillatorSubPaneProps {
   candles: Candle[];
@@ -98,6 +110,188 @@ function getLastValid(arr: (number | null)[]): number | null {
     if (arr[i] !== null) return arr[i];
   }
   return null;
+}
+
+type SignalAction = 'buy' | 'neutral' | 'sell';
+
+interface SignalCounts {
+  buy: number;
+  neutral: number;
+  sell: number;
+}
+
+interface MtfBiasItem {
+  tf: '5m' | '15m' | '1H' | '4H' | '1D';
+  bias: 'Bull' | 'Bear' | 'Flat';
+}
+
+const MTF_TIMEFRAMES: { tf: MtfBiasItem['tf']; step: number }[] = [
+  { tf: '5m', step: 1 },
+  { tf: '15m', step: 3 },
+  { tf: '1H', step: 6 },
+  { tf: '4H', step: 12 },
+  { tf: '1D', step: 24 },
+];
+
+function computeMtfConfluence(candles: Candle[]): MtfBiasItem[] {
+  if (candles.length === 0) {
+    return MTF_TIMEFRAMES.map(({ tf }) => ({ tf, bias: 'Flat' }));
+  }
+
+  return MTF_TIMEFRAMES.map(({ tf, step }) => {
+    const sampled: number[] = [];
+    for (let i = candles.length - 1; i >= 0; i -= step) {
+      sampled.push(candles[i].close);
+    }
+    sampled.reverse();
+
+    if (sampled.length < 3) {
+      return { tf, bias: 'Flat' };
+    }
+
+    const latest = sampled[sampled.length - 1];
+    const emaFast = computeLatestEMA(sampled, Math.min(5, sampled.length));
+    const emaSlow = computeLatestEMA(sampled, Math.min(13, sampled.length));
+
+    if (emaFast === null || emaSlow === null || emaSlow === 0) {
+      const prev = sampled[0];
+      const pct = prev !== 0 ? (latest - prev) / prev : 0;
+      if (pct > 0.0005) return { tf, bias: 'Bull' };
+      if (pct < -0.0005) return { tf, bias: 'Bear' };
+      return { tf, bias: 'Flat' };
+    }
+
+    const emaSpread = (emaFast - emaSlow) / emaSlow;
+    const priceVsFast = (latest - emaFast) / emaFast;
+    const score = emaSpread * 0.65 + priceVsFast * 0.35;
+
+    if (score > 0.0005) return { tf, bias: 'Bull' };
+    if (score < -0.0005) return { tf, bias: 'Bear' };
+    return { tf, bias: 'Flat' };
+  });
+}
+
+interface TechnicalsSummary {
+  oscillators: SignalCounts;
+  movingAverages: SignalCounts;
+  total: SignalCounts;
+  score: number; // -1 to +1
+  rating: 'Strong Sell' | 'Sell' | 'Neutral' | 'Buy' | 'Strong Buy';
+  color: string;
+}
+
+function computeLatestSMA(closes: number[], period: number): number | null {
+  if (closes.length < period || period <= 0) return null;
+  let sum = 0;
+  for (let i = closes.length - period; i < closes.length; i++) {
+    sum += closes[i];
+  }
+  return sum / period;
+}
+
+function computeLatestEMA(closes: number[], period: number): number | null {
+  if (closes.length < period || period <= 0) return null;
+  let ema = 0;
+  for (let i = 0; i < period; i++) {
+    ema += closes[i];
+  }
+  ema /= period;
+  const k = 2 / (period + 1);
+  for (let i = period; i < closes.length; i++) {
+    ema = closes[i] * k + ema * (1 - k);
+  }
+  return ema;
+}
+
+function computeTechnicalsSummary(candles: Candle[]): TechnicalsSummary {
+  const oscillators: SignalCounts = { buy: 0, neutral: 0, sell: 0 };
+  const movingAverages: SignalCounts = { buy: 0, neutral: 0, sell: 0 };
+
+  if (candles.length === 0) {
+    return {
+      oscillators,
+      movingAverages,
+      total: { buy: 0, neutral: 0, sell: 0 },
+      score: 0,
+      rating: 'Neutral',
+      color: '#94a3b8',
+    };
+  }
+
+  const recordSignal = (counts: SignalCounts, action: SignalAction) => {
+    counts[action] += 1;
+  };
+
+  // 1. RSI(14)
+  const rsiVal = getLastValid(computeRSI(candles, 14));
+  if (rsiVal !== null) {
+    if (rsiVal < 30) recordSignal(oscillators, 'buy');
+    else if (rsiVal > 70) recordSignal(oscillators, 'sell');
+    else recordSignal(oscillators, 'neutral');
+  }
+
+  // 2. MACD(12, 26, 9)
+  const macdRes = computeMACD(candles, 12, 26, 9);
+  const macdVal = getLastValid(macdRes.macd);
+  const macdSig = getLastValid(macdRes.signal);
+  if (macdVal !== null && macdSig !== null) {
+    if (macdVal > macdSig) recordSignal(oscillators, 'buy');
+    else if (macdVal < macdSig) recordSignal(oscillators, 'sell');
+    else recordSignal(oscillators, 'neutral');
+  }
+
+  // 3. Stoch(14, 3, 3)
+  const stochRes = computeStochastic(candles, 14, 3, 3);
+  const stochK = getLastValid(stochRes.k);
+  if (stochK !== null) {
+    if (stochK < 20) recordSignal(oscillators, 'buy');
+    else if (stochK > 80) recordSignal(oscillators, 'sell');
+    else recordSignal(oscillators, 'neutral');
+  }
+
+  // Moving Averages: SMA(10, 20, 50) & EMA(10, 20, 50)
+  const closes = candles.map((c) => c.close);
+  const latestClose = closes[closes.length - 1];
+  for (const period of [10, 20, 50]) {
+    const sma = computeLatestSMA(closes, period);
+    if (sma !== null) {
+      if (latestClose > sma) recordSignal(movingAverages, 'buy');
+      else if (latestClose < sma) recordSignal(movingAverages, 'sell');
+      else recordSignal(movingAverages, 'neutral');
+    }
+    const ema = computeLatestEMA(closes, period);
+    if (ema !== null) {
+      if (latestClose > ema) recordSignal(movingAverages, 'buy');
+      else if (latestClose < ema) recordSignal(movingAverages, 'sell');
+      else recordSignal(movingAverages, 'neutral');
+    }
+  }
+
+  const total: SignalCounts = {
+    buy: oscillators.buy + movingAverages.buy,
+    neutral: oscillators.neutral + movingAverages.neutral,
+    sell: oscillators.sell + movingAverages.sell,
+  };
+  const count = total.buy + total.neutral + total.sell;
+  const score = count > 0 ? (total.buy - total.sell) / count : 0;
+
+  let rating: TechnicalsSummary['rating'] = 'Neutral';
+  let color = '#94a3b8';
+  if (score >= 0.5) {
+    rating = 'Strong Buy';
+    color = '#22c55e';
+  } else if (score >= 0.1) {
+    rating = 'Buy';
+    color = '#10b981';
+  } else if (score <= -0.5) {
+    rating = 'Strong Sell';
+    color = '#ef4444';
+  } else if (score <= -0.1) {
+    rating = 'Sell';
+    color = '#f97316';
+  }
+
+  return { oscillators, movingAverages, total, score, rating, color };
 }
 
 function computeCCI(candles: Candle[], period = 20): (number | null)[] {
@@ -371,6 +565,7 @@ export const OscillatorSubPane: React.FC<OscillatorSubPaneProps> = ({
   const [momPeriod, setMomPeriod] = useState<number>(initialSettings.momPeriod);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [showDivergence, setShowDivergence] = useState<boolean>(true);
+  const [showRsiMa, setShowRsiMa] = useState<boolean>(true);
   const [hoverState, setHoverState] = useState<{ localIdx: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -400,6 +595,32 @@ export const OscillatorSubPane: React.FC<OscillatorSubPaneProps> = ({
     () => (mode === 'rsi' ? computeRSI(candles, rsiPeriod) : []),
     [mode, candles, rsiPeriod],
   );
+  const rsiMaValues = useMemo(() => {
+    if (mode !== 'rsi' || !showRsiMa) return [];
+    const period = 14;
+    const result: (number | null)[] = new Array(rsiValues.length).fill(null);
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < rsiValues.length; i++) {
+      const v = rsiValues[i];
+      if (v === null) {
+        sum = 0;
+        count = 0;
+        continue;
+      }
+      sum += v;
+      count += 1;
+      if (count > period) {
+        const old = rsiValues[i - period];
+        if (old !== null) sum -= old;
+        count = period;
+      }
+      if (count === period) {
+        result[i] = sum / period;
+      }
+    }
+    return result;
+  }, [mode, showRsiMa, rsiValues]);
   const macdData = useMemo(
     () =>
       mode === 'macd'
@@ -442,6 +663,15 @@ export const OscillatorSubPane: React.FC<OscillatorSubPaneProps> = ({
     () => (mode === 'mom' ? computeMOM(candles, momPeriod) : []),
     [mode, candles, momPeriod],
   );
+  const technicalsSummary = useMemo(
+    () => (mode === 'technicals' ? computeTechnicalsSummary(candles) : null),
+    [mode, candles],
+  );
+
+  const mtfConfluence = useMemo(
+    () => (mode === 'technicals' ? computeMtfConfluence(candles) : []),
+    [mode, candles],
+  );
 
   useEffect(() => {
     const el = containerRef.current;
@@ -460,12 +690,12 @@ export const OscillatorSubPane: React.FC<OscillatorSubPaneProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.floor(width * dpr);
-    canvas.height = Math.floor(paneHeight * dpr);
-  }, [width, paneHeight]);
+    canvas.width = Math.max(1, Math.floor(width * dpr));
+    canvas.height = Math.max(1, Math.floor(paneHeight * dpr));
+  }, [width, paneHeight, mode]);
 
   useEffect(() => {
-    if (mode === 'off') return;
+    if (mode === 'off' || mode === 'technicals') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -560,6 +790,29 @@ export const OscillatorSubPane: React.FC<OscillatorSubPaneProps> = ({
         }
       }
       ctx.stroke();
+
+      if (showRsiMa) {
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        let maStarted = false;
+        for (let i = 0; i < sliceLen; i++) {
+          const v = rsiMaValues[startIdx + i];
+          if (v === null) {
+            maStarted = false;
+            continue;
+          }
+          const x = xAt(i);
+          const y = yAt(v);
+          if (!maStarted) {
+            ctx.moveTo(x, y);
+            maStarted = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+        }
+        ctx.stroke();
+      }
 
       if (showDivergence) {
         drawDivergences(ctx, candles, startIdx, sliceLen, rsiValues, xAt, yAt, plotW, paneHeight);
@@ -1120,7 +1373,7 @@ export const OscillatorSubPane: React.FC<OscillatorSubPaneProps> = ({
         ctx.restore();
       }
     }
-  }, [candles, visibleCount, mode, width, paneHeight, rsiValues, macdData, stochData, atrValues, cciValues, willrValues, obvValues, mfiValues, rocValues, momValues, hoverState, showDivergence, rsiPeriod, atrPeriod, cciPeriod, willrPeriod, mfiPeriod, rocPeriod, momPeriod]);
+  }, [candles, visibleCount, mode, width, paneHeight, rsiValues, rsiMaValues, showRsiMa, macdData, stochData, atrValues, cciValues, willrValues, obvValues, mfiValues, rocValues, momValues, hoverState, showDivergence, rsiPeriod, atrPeriod, cciPeriod, willrPeriod, mfiPeriod, rocPeriod, momPeriod]);
 
   if (mode === 'off') return null;
 
@@ -1169,6 +1422,7 @@ export const OscillatorSubPane: React.FC<OscillatorSubPaneProps> = ({
       style={{
         display: 'flex',
         flexDirection: 'column',
+        flexShrink: 0,
         background: '#131722',
         borderTop: '1px solid rgba(148, 163, 184, 0.18)',
         userSelect: 'none',
@@ -1348,6 +1602,13 @@ export const OscillatorSubPane: React.FC<OscillatorSubPaneProps> = ({
                 {latestMom !== null ? latestMom.toFixed(2) : '—'}
               </strong>
             </span>
+          ) : mode === 'technicals' ? (
+            <span>
+              Technicals:{' '}
+              <strong style={{ color: technicalsSummary?.color ?? '#94a3b8' }}>
+                {technicalsSummary?.rating ?? 'Neutral'}
+              </strong>
+            </span>
           ) : (
             <span>
               MFI ({mfiPeriod}):{' '}
@@ -1385,6 +1646,24 @@ export const OscillatorSubPane: React.FC<OscillatorSubPaneProps> = ({
         </div>
 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+          {mode === 'rsi' && (
+            <button
+              type="button"
+              title="Toggle RSI Moving Average (SMA 14)"
+              onClick={() => setShowRsiMa((prev) => !prev)}
+              style={{
+                padding: '1px 5px',
+                fontSize: '10px',
+                borderRadius: '3px',
+                border: '1px solid rgba(148, 163, 184, 0.25)',
+                background: showRsiMa ? '#2962ff' : 'transparent',
+                color: showRsiMa ? '#ffffff' : '#94a3b8',
+                cursor: 'pointer',
+              }}
+            >
+              MA
+            </button>
+          )}
           <button
             type="button"
             title="Toggle divergence overlay"
@@ -1417,7 +1696,7 @@ export const OscillatorSubPane: React.FC<OscillatorSubPaneProps> = ({
           >
             ⚙
           </button>
-          {(['rsi', 'macd', 'stoch', 'atr', 'cci', 'willr', 'obv', 'mfi', 'roc', 'mom', 'off'] as const).map((m) => (
+          {(['rsi', 'macd', 'stoch', 'atr', 'cci', 'willr', 'obv', 'mfi', 'roc', 'mom', 'technicals', 'off'] as const).map((m) => (
             <button
               key={m}
               type="button"
@@ -1433,7 +1712,7 @@ export const OscillatorSubPane: React.FC<OscillatorSubPaneProps> = ({
                 textTransform: 'uppercase',
               }}
             >
-              {m === 'willr' ? 'W%R' : m}
+              {m === 'willr' ? 'W%R' : m === 'technicals' ? 'TECH' : m}
             </button>
           ))}
         </div>
@@ -1718,8 +1997,201 @@ export const OscillatorSubPane: React.FC<OscillatorSubPaneProps> = ({
         )}
       </div>
 
-      <canvas
-        ref={canvasRef}
+      {mode === 'technicals' && technicalsSummary ? (
+        <div
+          style={{
+            height: `${paneHeight}px`,
+            background: '#131722',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '28px',
+            padding: '4px 16px',
+            boxSizing: 'border-box',
+            overflow: 'hidden',
+          }}
+        >
+          {/* Semi-circular arc gauge */}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 }}>
+            <svg
+              viewBox="0 0 200 112"
+              style={{ height: `${Math.max(66, paneHeight - 10)}px`, width: 'auto', display: 'block' }}
+              aria-label={`Technicals gauge: ${technicalsSummary.rating}`}
+            >
+              {/* 5 arc segments from -180deg (left) to 0deg (right), radius 76, center (100, 92) */}
+              {[
+                { start: 180, end: 144, color: '#ef4444' }, // Strong Sell
+                { start: 144, end: 108, color: '#f97316' }, // Sell
+                { start: 108, end: 72, color: '#64748b' },  // Neutral
+                { start: 72, end: 36, color: '#10b981' },   // Buy
+                { start: 36, end: 0, color: '#22c55e' },    // Strong Buy
+              ].map((seg, idx) => {
+                const r = 74;
+                const cx = 100;
+                const cy = 90;
+                const rad = (deg: number) => (deg * Math.PI) / 180;
+                const x1 = cx + r * Math.cos(rad(seg.start));
+                const y1 = cy - r * Math.sin(rad(seg.start));
+                const x2 = cx + r * Math.cos(rad(seg.end));
+                const y2 = cy - r * Math.sin(rad(seg.end));
+                return (
+                  <path
+                    key={idx}
+                    d={`M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`}
+                    fill="none"
+                    stroke={seg.color}
+                    strokeWidth={10}
+                    strokeLinecap="butt"
+                    opacity={0.85}
+                  />
+                );
+              })}
+
+              {/* Gauge scale labels */}
+              <text x="16" y="102" fill="#ef4444" fontSize="8" fontWeight="600" textAnchor="start">
+                Strong Sell
+              </text>
+              <text x="100" y="10" fill="#94a3b8" fontSize="8" fontWeight="600" textAnchor="middle">
+                Neutral
+              </text>
+              <text x="184" y="102" fill="#22c55e" fontSize="8" fontWeight="600" textAnchor="end">
+                Strong Buy
+              </text>
+
+              {/* Needle: score -1 => -90deg, 0 => 0deg, +1 => +90deg */}
+              <g transform={`translate(100, 90) rotate(${(technicalsSummary.score * 90).toFixed(1)})`}>
+                <line x1="0" y1="0" x2="0" y2="-62" stroke="#e2e8f0" strokeWidth="2.5" strokeLinecap="round" />
+                <circle cx="0" cy="0" r="4.5" fill={technicalsSummary.color} stroke="#e2e8f0" strokeWidth="1.5" />
+              </g>
+
+              {/* Rating text */}
+              <text
+                x="100"
+                y="108"
+                fill={technicalsSummary.color}
+                fontSize="11"
+                fontWeight="700"
+                textAnchor="middle"
+              >
+                {technicalsSummary.rating}
+              </text>
+            </svg>
+          </div>
+
+          {/* Compact breakdown: Oscillators vs Moving Averages + MTF Confluence Strip */}
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                gap: '20px',
+                fontSize: '11px',
+                color: '#cbd5e1',
+                flexWrap: 'wrap',
+              }}
+            >
+              {[
+                { title: 'Oscillators', counts: technicalsSummary.oscillators },
+                { title: 'Moving Averages', counts: technicalsSummary.movingAverages },
+              ].map((group) => (
+                <div
+                  key={group.title}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px',
+                    minWidth: '126px',
+                    padding: '6px 10px',
+                    background: 'rgba(30, 34, 45, 0.7)',
+                    border: '1px solid rgba(148, 163, 184, 0.16)',
+                    borderRadius: '4px',
+                  }}
+                >
+                  <div style={{ fontSize: '10px', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase' }}>
+                    {group.title}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', fontSize: '11px' }}>
+                    <span style={{ color: '#ef4444' }}>
+                      Sell <strong>{group.counts.sell}</strong>
+                    </span>
+                    <span style={{ color: '#94a3b8' }}>
+                      Neutral <strong>{group.counts.neutral}</strong>
+                    </span>
+                    <span style={{ color: '#22c55e' }}>
+                      Buy <strong>{group.counts.buy}</strong>
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* MTF Confluence Strip */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 600,
+                  color: '#94a3b8',
+                  textTransform: 'uppercase',
+                  marginRight: '2px',
+                }}
+              >
+                MTF
+              </span>
+              {mtfConfluence.map((item) => {
+                const color =
+                  item.bias === 'Bull' ? '#22c55e' : item.bias === 'Bear' ? '#ef4444' : '#94a3b8';
+                const bg =
+                  item.bias === 'Bull'
+                    ? 'rgba(34, 197, 94, 0.12)'
+                    : item.bias === 'Bear'
+                      ? 'rgba(239, 68, 68, 0.12)'
+                      : 'rgba(148, 163, 184, 0.12)';
+                const border =
+                  item.bias === 'Bull'
+                    ? 'rgba(34, 197, 94, 0.35)'
+                    : item.bias === 'Bear'
+                      ? 'rgba(239, 68, 68, 0.35)'
+                      : 'rgba(148, 163, 184, 0.28)';
+                return (
+                  <span
+                    key={item.tf}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '2px 7px',
+                      borderRadius: '4px',
+                      fontSize: '10px',
+                      fontWeight: 600,
+                      background: bg,
+                      border: `1px solid ${border}`,
+                      color: '#cbd5e1',
+                    }}
+                  >
+                    <span>{item.tf}</span>
+                    <span style={{ color }}>{item.bias}</span>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <canvas
+          ref={canvasRef}
         onMouseMove={(e) => {
           const canvas = canvasRef.current;
           if (!canvas) return;
@@ -1747,6 +2219,7 @@ export const OscillatorSubPane: React.FC<OscillatorSubPaneProps> = ({
           cursor: 'crosshair',
         }}
       />
+      )}
     </div>
   );
 };

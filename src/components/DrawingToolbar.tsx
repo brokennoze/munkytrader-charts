@@ -24,6 +24,8 @@ import {
   HelpCircle,
   Search,
   X,
+  ChevronsLeft,
+  ChevronsRight,
 } from 'lucide-react';
 import {
   DRAWING_TOOL_DEFINITIONS,
@@ -73,6 +75,7 @@ const dividerStyle: React.CSSProperties = {
 
 const FAVORITES_STORAGE_KEY = 'chartview_favorite_tools_v1';
 const STYLE_PRESET_STORAGE_KEY = 'chartview_drawing_style_preset_v1';
+const COMPACT_RAIL_STORAGE_KEY = 'chartview_drawing_rail_compact_v1';
 
 const STYLE_PRESETS = [
   { id: 'bullish', label: 'Bullish', color: '#26a69a' },
@@ -82,6 +85,14 @@ const STYLE_PRESETS = [
 ] as const;
 
 type StylePresetId = (typeof STYLE_PRESETS)[number]['id'];
+
+function loadCompactRail(): boolean {
+  try {
+    return localStorage.getItem(COMPACT_RAIL_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
 
 function loadStylePreset(): StylePresetId {
   try {
@@ -130,6 +141,7 @@ export const DrawingToolbar: React.FC<DrawingToolbarProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [stylePreset, setStylePreset] = useState<StylePresetId>(loadStylePreset);
+  const [isCompactRail, setIsCompactRail] = useState<boolean>(loadCompactRail);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const quickSearchRef = useRef<HTMLDivElement | null>(null);
   const openGroupRef = useRef<HTMLDivElement | null>(null);
@@ -141,6 +153,14 @@ export const DrawingToolbar: React.FC<DrawingToolbarProps> = ({
       // Ignore storage quota / privacy mode errors
     }
   }, [stylePreset]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(COMPACT_RAIL_STORAGE_KEY, String(isCompactRail));
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }, [isCompactRail]);
 
   useEffect(() => {
     if (showQuickSearch) {
@@ -293,7 +313,14 @@ export const DrawingToolbar: React.FC<DrawingToolbarProps> = ({
   };
 
   return (
-    <aside className="drawing-toolbar" aria-label="Drawing Tools">
+    <aside
+      className="drawing-toolbar"
+      aria-label="Drawing Tools"
+      style={{
+        width: isCompactRail ? 36 : 44,
+        transition: 'width 0.15s ease',
+      }}
+    >
       <div ref={quickSearchRef} style={{ position: 'relative', display: 'inline-flex' }}>
         <button
           type="button"
@@ -806,6 +833,17 @@ export const DrawingToolbar: React.FC<DrawingToolbarProps> = ({
       >
         {DRAWING_TOOL_DEFINITIONS.find((t) => t.id === activeTool)?.shortLabel ?? activeTool}
       </div>
+
+      <button
+        type="button"
+        title={isCompactRail ? 'Expand Drawing Rail' : 'Collapse Drawing Rail'}
+        aria-label={isCompactRail ? 'Expand Drawing Rail' : 'Collapse Drawing Rail'}
+        aria-pressed={isCompactRail}
+        className="drawing-tool-btn"
+        onClick={() => setIsCompactRail((prev) => !prev)}
+      >
+        {isCompactRail ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+      </button>
 
       {showShortcutsModal && (
         <div

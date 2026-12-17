@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, RotateCcw, Undo2, Redo2, Activity, Code2, LayoutGrid, Layers, Bell, Search, Play, Eye, EyeOff, Lock, Unlock, Trash2 } from 'lucide-react';
+import { ZoomIn, ZoomOut, RotateCcw, Undo2, Redo2, Activity, Code2, LayoutGrid, Layers, Bell, Search, Play, Eye, EyeOff, Lock, Unlock, Trash2, Maximize2, Minimize2 } from 'lucide-react';
 import { marketApi } from './services/marketApi';
 import type { PriceAlert, Timeframe, WatchlistItem } from './types/market';
 import type { DrawingObject, DrawingToolType } from './stubs/drawings';
@@ -25,7 +25,14 @@ const SCRIPTS_STORAGE_KEY = 'chartview_scripts_v1';
 const SCRIPT_DRAWER_HEIGHT_KEY = 'chartview_script_drawer_height_v1';
 const LAYOUTS_STORAGE_KEY = 'chartview_layouts_v1';
 
-type IndicatorItem = IndicatorConfig & { lineWidth?: number };
+type IndicatorItem = IndicatorConfig & {
+  lineWidth?: number;
+  source?: 'close' | 'open' | 'high' | 'low' | 'hl2' | 'hlc3' | 'ohlc4';
+  stdDev?: number;
+  offset?: number;
+  lineStyle?: 'solid' | 'dashed' | 'dotted';
+  opacity?: number;
+};
 interface SavedLayout {
   id: string;
   name: string;
@@ -180,10 +187,41 @@ export function App() {
     DEFAULT_INDICATORS.map((ind) => ({ ...ind, lineWidth: 1.5 }))
   );
   const [expandedIndicatorId, setExpandedIndicatorId] = useState<string | null>(null);
+  const [indicatorSettingsTab, setIndicatorSettingsTab] = useState<'inputs' | 'style'>('inputs');
   const [showIndicators, setShowIndicators] = useState(false);
+  const [indicatorSearch, setIndicatorSearch] = useState('');
+  const [indicatorModalTab, setIndicatorModalTab] = useState<'all' | 'favorites' | 'builtins' | 'scripts'>('all');
+  const [favoriteIndicators, setFavoriteIndicators] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('chartview_favorite_indicators_v1');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeOscillators, setActiveOscillators] = useState<Array<'rsi' | 'macd'>>(['rsi']);
   const [showLayouts, setShowLayouts] = useState(false);
   const [savedLayouts, setSavedLayouts] = useState<SavedLayout[]>(loadSavedLayouts);
   const [layoutNameInput, setLayoutNameInput] = useState('');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  }, []);
 
   const persistLayouts = useCallback((next: SavedLayout[]) => {
     setSavedLayouts(next);
@@ -224,6 +262,10 @@ export function App() {
     [savedLayouts, persistLayouts]
   );
   const [showAlerts, setShowAlerts] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
+  const [commandSelectedIndex, setCommandSelectedIndex] = useState(0);
+  const commandInputRef = useRef<HTMLInputElement | null>(null);
   const [alerts, setAlerts] = useState<PriceAlert[]>(loadSavedAlerts);
   const [alertCondition, setAlertCondition] = useState<'above' | 'below'>('above');
   const [alertPriceInput, setAlertPriceInput] = useState('');
@@ -494,6 +536,31 @@ export function App() {
   }, [alerts]);
 
   useEffect(() => {
+    const handleQuickAlert = (e: Event) => {
+      const detail = (e as CustomEvent<{ symbol: string; price: number }>).detail;
+      if (!detail || typeof detail.symbol !== 'string' || !Number.isFinite(detail.price)) {
+        return;
+      }
+      const { symbol, price } = detail;
+      setAlerts((prev) => [
+        ...prev,
+        {
+          id: `alert-${Date.now()}`,
+          symbol,
+          condition: 'above',
+          price,
+          triggered: false,
+        },
+      ]);
+      setAlertToast(`Alert set: ${symbol} at ${price.toFixed(2)}`);
+      window.setTimeout(() => setAlertToast(null), 3500);
+    };
+
+    window.addEventListener('chartview:quick-alert', handleQuickAlert);
+    return () => window.removeEventListener('chartview:quick-alert', handleQuickAlert);
+  }, []);
+
+  useEffect(() => {
     marketApi.getWatchlist().then(setWatchlist);
   }, []);
 
@@ -532,6 +599,49 @@ export function App() {
   }, [showSymbolSearch, symbolQuery]);
 
   const activePane = panes.find((p) => p.id === activePaneId) ?? panes[0];
+
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowCommandPalette((prev) => {
+          if (!prev) {
+            setCommandQuery('');
+            setCommandSelectedIndex(0);
+          }
+          return !prev;
+        });
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        const quickSave: SavedLayout = {
+          id: `layout-${Date.now()}`,
+          name: 'Quick Save',
+          panes: panes.map((p) => ({ ...p })),
+          chartType,
+          indicators: indicators.map((ind) => ({ ...ind })),
+          savedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        persistLayouts([quickSave, ...savedLayouts.filter((l) => l.name !== 'Quick Save')]);
+        setAlertToast('Layout saved');
+        window.setTimeout(() => setAlertToast(null), 2500);
+        return;
+      }
+      if (e.key === 'Escape' && showCommandPalette) {
+        e.preventDefault();
+        setShowCommandPalette(false);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [showCommandPalette, panes, chartType, indicators, savedLayouts, persistLayouts]);
+
+  useEffect(() => {
+    if (showCommandPalette) {
+      window.setTimeout(() => commandInputRef.current?.focus(), 0);
+    }
+  }, [showCommandPalette]);
   const activeDrawings = drawingsBySymbol[activePane.symbol] ?? [];
   const settingsDrawing = activeDrawings.find((d) => d.id === settingsDrawingId) ?? null;
 
@@ -573,6 +683,24 @@ export function App() {
 
   const updateIndicator = (id: string, patch: Partial<IndicatorItem>) => {
     setIndicators((prev) => prev.map((ind) => (ind.id === id ? { ...ind, ...patch } : ind)));
+  };
+
+  const addIndicatorInstance = (template: IndicatorConfig) => {
+    setIndicators((prev) => [
+      ...prev,
+      {
+        ...template,
+        id: `${template.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        enabled: true,
+      },
+    ]);
+  };
+
+  const removeIndicatorInstance = (id: string) => {
+    setIndicators((prev) => prev.filter((ind) => ind.id !== id));
+    if (expandedIndicatorId === id) {
+      setExpandedIndicatorId(null);
+    }
   };
 
   const allScripts: ScriptTrigger[] = [SAMPLE_SCRIPT_STUB, ...savedScripts];
@@ -644,6 +772,34 @@ export function App() {
       ],
       markers: result.signals,
     });
+  };
+
+  const toggleFavoriteIndicator = (id: string) => {
+    setFavoriteIndicators((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      try {
+        localStorage.setItem('chartview_favorite_indicators_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const handleApplyScriptFromModal = async (script: ScriptTrigger) => {
+    setSelectedScriptId(script.id);
+    setScriptText(script.source);
+    const candles = await marketApi.getCandles(activePane.symbol, activePane.timeframe);
+    const result = evaluateScriptStub({ ...script, enabled: true }, candles);
+    setScriptResult(result);
+    setScriptPlot({
+      lines: [
+        { id: 'fast-sma-9', color: '#26a69a', values: computeSMA(candles, 9) },
+        { id: 'slow-sma-21', color: '#ef5350', values: computeSMA(candles, 21) },
+      ],
+      markers: result.signals,
+    });
+    setShowIndicators(false);
   };
 
   const handleClearPlot = () => {
@@ -905,6 +1061,16 @@ export function App() {
             <Code2 size={15} />
             <span>Script</span>
           </button>
+          <span className="tv-divider" />
+          <button
+            type="button"
+            className="tv-icon-btn"
+            title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            onClick={toggleFullscreen}
+          >
+            {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
         </div>
       </header>
 
@@ -1030,6 +1196,325 @@ export function App() {
                 <div className="stub-header">
                   <span>Layers — {activePane.symbol}</span>
                 </div>
+                {(indicators.length > 0 || activeOscillators.length > 0 || scriptPlot) && (
+                  <div style={{ borderBottom: '1px solid #2a2e39', paddingBottom: 6, marginBottom: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ fontSize: 11, fontWeight: 600, color: '#787b86', textTransform: 'uppercase' }}>
+                      Applied Indicators
+                    </div>
+                    {indicators.map((ind) => {
+                      const isExpanded = expandedIndicatorId === ind.id;
+                      return (
+                        <div
+                          key={`layer-ind-${ind.id}`}
+                          style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '3px 6px', borderRadius: 4, background: '#131722' }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: ind.enabled ? '#d1d4dc' : '#787b86', flex: 1, minWidth: 0 }}>
+                              <span style={{ width: 8, height: 8, borderRadius: '50%', background: ind.color, display: 'inline-block', flexShrink: 0, opacity: ind.enabled ? 1 : 0.4 }} />
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {`${ind.name} (${ind.period ?? ''})`}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                              <button
+                                type="button"
+                                className="tv-icon-btn"
+                                title={ind.enabled ? `Hide ${ind.name}` : `Show ${ind.name}`}
+                                onClick={() => toggleIndicator(ind.id)}
+                                style={{ padding: '2px 4px', height: 22 }}
+                              >
+                                {ind.enabled ? <Eye size={12} /> : <EyeOff size={12} />}
+                              </button>
+                              <button
+                                type="button"
+                                className={`tv-tf-btn ${isExpanded ? 'active' : ''}`}
+                                style={{ padding: '2px 6px', fontSize: 11, height: 22 }}
+                                title="Indicator settings"
+                                onClick={() => {
+                                  setExpandedIndicatorId((prev) => (prev === ind.id ? null : ind.id));
+                                  setIndicatorSettingsTab('inputs');
+                                }}
+                              >
+                                ⚙
+                              </button>
+                              <button
+                                type="button"
+                                className="tv-icon-btn"
+                                title={`Remove ${ind.name}`}
+                                onClick={() => removeIndicatorInstance(ind.id)}
+                                style={{ color: '#ef5350', padding: '2px 4px', height: 22 }}
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          </div>
+                          {isExpanded && (
+                            <div
+                              style={{
+                                marginTop: 2,
+                                padding: '6px 8px',
+                                background: '#1e222d',
+                                borderRadius: 4,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 6,
+                                fontSize: 11,
+                              }}
+                            >
+                              <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid #2a2e39', paddingBottom: 4 }}>
+                                <button
+                                  type="button"
+                                  className={`tv-tf-btn ${indicatorSettingsTab === 'inputs' ? 'active' : ''}`}
+                                  style={{ padding: '2px 8px', fontSize: 11 }}
+                                  onClick={() => setIndicatorSettingsTab('inputs')}
+                                >
+                                  Inputs
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`tv-tf-btn ${indicatorSettingsTab === 'style' ? 'active' : ''}`}
+                                  style={{ padding: '2px 8px', fontSize: 11 }}
+                                  onClick={() => setIndicatorSettingsTab('style')}
+                                >
+                                  Style
+                                </button>
+                              </div>
+                              {indicatorSettingsTab === 'inputs' ? (
+                                <>
+                                  {!ind.id.startsWith('vwap') && (
+                                    <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                      <span>Period</span>
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={500}
+                                        value={ind.period}
+                                        onChange={(e) => {
+                                          const val = Math.max(1, Number(e.target.value) || 1);
+                                          updateIndicator(ind.id, { period: val });
+                                        }}
+                                        style={{
+                                          width: 68,
+                                          background: '#131722',
+                                          color: '#d1d4dc',
+                                          border: '1px solid #2a2e39',
+                                          borderRadius: 3,
+                                          padding: '2px 4px',
+                                          fontSize: 11,
+                                        }}
+                                      />
+                                    </label>
+                                  )}
+                                  <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <span>Source</span>
+                                    <select
+                                      value={ind.source ?? 'close'}
+                                      onChange={(e) =>
+                                        updateIndicator(ind.id, {
+                                          source: e.target.value as IndicatorItem['source'],
+                                        })
+                                      }
+                                      style={{
+                                        width: 78,
+                                        background: '#131722',
+                                        color: '#d1d4dc',
+                                        border: '1px solid #2a2e39',
+                                        borderRadius: 3,
+                                        padding: '2px 4px',
+                                        fontSize: 11,
+                                      }}
+                                    >
+                                      <option value="close">close</option>
+                                      <option value="open">open</option>
+                                      <option value="high">high</option>
+                                      <option value="low">low</option>
+                                      <option value="hl2">hl2</option>
+                                      <option value="hlc3">hlc3</option>
+                                      <option value="ohlc4">ohlc4</option>
+                                    </select>
+                                  </label>
+                                  {ind.id.startsWith('bb') && (
+                                    <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                      <span>StdDev</span>
+                                      <input
+                                        type="number"
+                                        min={0.5}
+                                        max={5}
+                                        step={0.1}
+                                        value={ind.stdDev ?? 2}
+                                        onChange={(e) => {
+                                          const val = Math.min(5, Math.max(0.5, Number(e.target.value) || 2));
+                                          updateIndicator(ind.id, { stdDev: val });
+                                        }}
+                                        style={{
+                                          width: 68,
+                                          background: '#131722',
+                                          color: '#d1d4dc',
+                                          border: '1px solid #2a2e39',
+                                          borderRadius: 3,
+                                          padding: '2px 4px',
+                                          fontSize: 11,
+                                        }}
+                                      />
+                                    </label>
+                                  )}
+                                  <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <span>Offset</span>
+                                    <input
+                                      type="number"
+                                      min={-20}
+                                      max={20}
+                                      value={ind.offset ?? 0}
+                                      onChange={(e) => {
+                                        const raw = Number(e.target.value);
+                                        const val = Math.min(20, Math.max(-20, Number.isNaN(raw) ? 0 : raw));
+                                        updateIndicator(ind.id, { offset: val });
+                                      }}
+                                      style={{
+                                        width: 68,
+                                        background: '#131722',
+                                        color: '#d1d4dc',
+                                        border: '1px solid #2a2e39',
+                                        borderRadius: 3,
+                                        padding: '2px 4px',
+                                        fontSize: 11,
+                                      }}
+                                    />
+                                  </label>
+                                </>
+                              ) : (
+                                <>
+                                  <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <span>Color</span>
+                                    <input
+                                      type="color"
+                                      value={ind.color}
+                                      onChange={(e) => updateIndicator(ind.id, { color: e.target.value })}
+                                      style={{ width: 32, height: 20, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                                    />
+                                  </label>
+                                  <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <span>Line Width</span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={6}
+                                      step={0.5}
+                                      value={ind.lineWidth ?? 1.5}
+                                      onChange={(e) => {
+                                        const val = Math.min(6, Math.max(1, Number(e.target.value) || 1));
+                                        updateIndicator(ind.id, { lineWidth: val });
+                                      }}
+                                      style={{
+                                        width: 68,
+                                        background: '#131722',
+                                        color: '#d1d4dc',
+                                        border: '1px solid #2a2e39',
+                                        borderRadius: 3,
+                                        padding: '2px 4px',
+                                        fontSize: 11,
+                                      }}
+                                    />
+                                  </label>
+                                  <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <span>Line Style</span>
+                                    <select
+                                      value={ind.lineStyle ?? 'solid'}
+                                      onChange={(e) =>
+                                        updateIndicator(ind.id, {
+                                          lineStyle: e.target.value as IndicatorItem['lineStyle'],
+                                        })
+                                      }
+                                      style={{
+                                        width: 78,
+                                        background: '#131722',
+                                        color: '#d1d4dc',
+                                        border: '1px solid #2a2e39',
+                                        borderRadius: 3,
+                                        padding: '2px 4px',
+                                        fontSize: 11,
+                                      }}
+                                    >
+                                      <option value="solid">solid</option>
+                                      <option value="dashed">dashed</option>
+                                      <option value="dotted">dotted</option>
+                                    </select>
+                                  </label>
+                                  <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <span>Opacity</span>
+                                    <input
+                                      type="number"
+                                      min={0.2}
+                                      max={1}
+                                      step={0.1}
+                                      value={ind.opacity ?? 1}
+                                      onChange={(e) => {
+                                        const val = Math.min(1, Math.max(0.2, Number(e.target.value) || 1));
+                                        updateIndicator(ind.id, { opacity: val });
+                                      }}
+                                      style={{
+                                        width: 68,
+                                        background: '#131722',
+                                        color: '#d1d4dc',
+                                        border: '1px solid #2a2e39',
+                                        borderRadius: 3,
+                                        padding: '2px 4px',
+                                        fontSize: 11,
+                                      }}
+                                    />
+                                  </label>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {activeOscillators.map((osc) => (
+                      <div
+                        key={`layer-osc-${osc}`}
+                        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, padding: '3px 6px', borderRadius: 4, background: '#131722' }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#d1d4dc' }}>
+                          <span style={{ width: 8, height: 8, borderRadius: '50%', background: osc === 'rsi' ? '#7e57c2' : '#2962ff', display: 'inline-block' }} />
+                          <span>{osc === 'rsi' ? 'RSI (14)' : 'MACD (12, 26, 9)'}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="tv-icon-btn"
+                          title={`Remove ${osc.toUpperCase()}`}
+                          onClick={() => {
+                            const next = activeOscillators.filter((o) => o !== osc);
+                            setActiveOscillators(next);
+                            window.dispatchEvent(new CustomEvent('chartview:set-oscillators', { detail: next }));
+                          }}
+                          style={{ color: '#ef5350', padding: '2px 4px', height: 22 }}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
+                    {scriptPlot && (
+                      <div
+                        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, padding: '3px 6px', borderRadius: 4, background: '#131722' }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#d1d4dc' }}>
+                          <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#f59e0b', display: 'inline-block' }} />
+                          <span>Pine Script Overlay</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="tv-icon-btn"
+                          title="Remove Pine Script Overlay"
+                          onClick={() => setScriptPlot(null)}
+                          style={{ color: '#ef5350', padding: '2px 4px', height: 22 }}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {activeDrawings.length === 0 ? (
                   <div style={{ fontSize: 12, color: '#787b86', padding: '6px 0' }}>
                     No drawings on {activePane.symbol}
@@ -1458,127 +1943,299 @@ export function App() {
               </div>
             )}
 
-            {showIndicators && (
-              <div className="tv-stub-popover tv-stub-popover--wide">
-                <div className="stub-header">Indicators</div>
-                {indicators.map((ind) => {
-                  const isExpanded = expandedIndicatorId === ind.id;
-                  return (
+            {showIndicators && (() => {
+              const query = indicatorSearch.trim().toLowerCase();
+              const isFav = (id: string) => favoriteIndicators.includes(id);
+              const matchesSearch = (label: string) => !query || label.toLowerCase().includes(query);
+              const showBuiltins = indicatorModalTab === 'all' || indicatorModalTab === 'builtins' || indicatorModalTab === 'favorites';
+              const showScripts = indicatorModalTab === 'all' || indicatorModalTab === 'scripts' || indicatorModalTab === 'favorites';
+
+              const oscillatorItems: Array<{ id: 'rsi' | 'macd'; label: string }> = [
+                { id: 'rsi' as const, label: 'RSI (14)' },
+                { id: 'macd' as const, label: 'MACD (12, 26, 9)' },
+              ].filter((osc) => {
+                if (!matchesSearch(osc.label)) return false;
+                if (indicatorModalTab === 'favorites') return isFav(osc.id);
+                return true;
+              });
+
+              const filteredIndicators = DEFAULT_INDICATORS.filter((ind) => {
+                if (!matchesSearch(ind.name)) return false;
+                if (indicatorModalTab === 'favorites') return isFav(ind.id);
+                return true;
+              });
+
+              const filteredScripts = allScripts.filter((script) => {
+                if (!matchesSearch(script.name)) return false;
+                if (indicatorModalTab === 'favorites') return isFav(`script:${script.id}`);
+                return true;
+              });
+
+              return (
+                <div
+                  style={{
+                    position: 'fixed',
+                    inset: 0,
+                    background: 'rgba(0,0,0,0.6)',
+                    zIndex: 1000,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: 16,
+                  }}
+                  onClick={() => setShowIndicators(false)}
+                >
+                  <div
+                    role="dialog"
+                    aria-label="Indicators, Metrics & Strategies"
+                    style={{
+                      width: 'min(92vw, 720px)',
+                      maxHeight: '82vh',
+                      background: '#1e222d',
+                      border: '1px solid #2a2e39',
+                      borderRadius: 8,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      overflow: 'hidden',
+                      boxShadow: '0 16px 48px rgba(0, 0, 0, 0.5)',
+                      color: '#d1d4dc',
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <div
-                      key={ind.id}
-                      style={{ borderBottom: '1px solid #2a2e39', paddingBottom: 4, marginBottom: 4 }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '12px 16px',
+                        borderBottom: '1px solid #2a2e39',
+                      }}
                     >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 6,
-                        }}
-                      >
-                        <label className="stub-checkbox-row" style={{ flex: 1 }}>
-                          <input
-                            type="checkbox"
-                            checked={ind.enabled}
-                            onChange={() => toggleIndicator(ind.id)}
-                          />
-                          <span>{ind.name}</span>
-                        </label>
+                      <span style={{ fontSize: 15, fontWeight: 600 }}>Indicators, Metrics &amp; Strategies</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <button
                           type="button"
-                          className={`tv-tf-btn ${isExpanded ? 'active' : ''}`}
-                          style={{ padding: '2px 6px', fontSize: 11 }}
-                          onClick={() =>
-                            setExpandedIndicatorId((prev) => (prev === ind.id ? null : ind.id))
-                          }
-                        >
-                          Settings
-                        </button>
-                      </div>
-                      {isExpanded && (
-                        <div
-                          style={{
-                            marginTop: 6,
-                            padding: '6px 8px',
-                            background: '#131722',
-                            borderRadius: 4,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 6,
-                            fontSize: 11,
+                          className="tv-tf-btn"
+                          style={{ padding: '4px 10px', fontSize: 12 }}
+                          onClick={() => {
+                            setShowScriptPanel(true);
+                            setShowIndicators(false);
                           }}
                         >
-                          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span>Visible</span>
-                            <input
-                              type="checkbox"
-                              checked={ind.enabled}
-                              onChange={() => toggleIndicator(ind.id)}
-                            />
-                          </label>
-                          {ind.id !== 'vwap' && (
-                            <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                              <span>Period</span>
-                              <input
-                                type="number"
-                                min={1}
-                                max={500}
-                                value={ind.period}
-                                onChange={(e) => {
-                                  const val = Math.max(1, Number(e.target.value) || 1);
-                                  updateIndicator(ind.id, { period: val });
-                                }}
-                                style={{
-                                  width: 64,
-                                  background: '#1e222d',
-                                  color: '#d1d4dc',
-                                  border: '1px solid #2a2e39',
-                                  borderRadius: 3,
-                                  padding: '2px 4px',
-                                  fontSize: 11,
-                                }}
-                              />
-                            </label>
-                          )}
-                          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span>Color</span>
-                            <input
-                              type="color"
-                              value={ind.color}
-                              onChange={(e) => updateIndicator(ind.id, { color: e.target.value })}
-                              style={{ width: 32, height: 20, border: 'none', background: 'transparent', cursor: 'pointer' }}
-                            />
-                          </label>
-                          <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span>Line Width</span>
-                            <input
-                              type="number"
-                              min={1}
-                              max={6}
-                              step={0.5}
-                              value={ind.lineWidth ?? 1.5}
-                              onChange={(e) => {
-                                const val = Math.min(6, Math.max(1, Number(e.target.value) || 1));
-                                updateIndicator(ind.id, { lineWidth: val });
-                              }}
+                          Pine Editor
+                        </button>
+                        <button
+                          type="button"
+                          className="tv-tf-btn"
+                          style={{ padding: '4px 8px', fontSize: 12 }}
+                          aria-label="Close indicators modal"
+                          onClick={() => setShowIndicators(false)}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '10px 16px', borderBottom: '1px solid #2a2e39', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <input
+                        type="text"
+                        value={indicatorSearch}
+                        onChange={(e) => setIndicatorSearch(e.target.value)}
+                        placeholder="Search indicators, oscillators, or scripts..."
+                        autoFocus
+                        style={{
+                          width: '100%',
+                          boxSizing: 'border-box',
+                          background: '#131722',
+                          color: '#d1d4dc',
+                          border: '1px solid #2a2e39',
+                          borderRadius: 4,
+                          padding: '7px 10px',
+                          fontSize: 13,
+                          outline: 'none',
+                        }}
+                      />
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {(
+                          [
+                            { id: 'all', label: 'All' },
+                            { id: 'favorites', label: `Favorites (${favoriteIndicators.length})` },
+                            { id: 'builtins', label: 'Built-ins' },
+                            { id: 'scripts', label: `My Scripts (${allScripts.length})` },
+                          ] as const
+                        ).map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            className={`tv-tf-btn ${indicatorModalTab === tab.id ? 'active' : ''}`}
+                            style={{ padding: '4px 10px', fontSize: 12 }}
+                            onClick={() => setIndicatorModalTab(tab.id)}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '10px 16px', overflowY: 'auto', flex: 1 }}>
+                      {showBuiltins && (oscillatorItems.length > 0 || filteredIndicators.length > 0) && (
+                        <div style={{ marginBottom: 14 }}>
+                          <div style={{ fontSize: 11, fontWeight: 600, color: '#787b86', textTransform: 'uppercase', marginBottom: 6 }}>
+                            Built-in Indicators &amp; Oscillators
+                          </div>
+                          {oscillatorItems.map((osc) => (
+                            <div
+                              key={osc.id}
                               style={{
-                                width: 64,
-                                background: '#1e222d',
-                                color: '#d1d4dc',
-                                border: '1px solid #2a2e39',
-                                borderRadius: 3,
-                                padding: '2px 4px',
-                                fontSize: 11,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                borderBottom: '1px solid #2a2e39',
+                                padding: '6px 0',
+                                gap: 8,
                               }}
-                            />
-                          </label>
+                            >
+                              <label className="stub-checkbox-row" style={{ flex: 1, margin: 0 }}>
+                                <input
+                                  type="checkbox"
+                                  checked={activeOscillators.includes(osc.id)}
+                                  onChange={() => {
+                                    const next: Array<'rsi' | 'macd'> = activeOscillators.includes(osc.id)
+                                      ? activeOscillators.filter((o) => o !== osc.id)
+                                      : [...activeOscillators, osc.id];
+                                    setActiveOscillators(next);
+                                    window.dispatchEvent(new CustomEvent('chartview:set-oscillators', { detail: next }));
+                                  }}
+                                />
+                                <span>{osc.label}</span>
+                              </label>
+                              <button
+                                type="button"
+                                className="tv-tf-btn"
+                                style={{ padding: '2px 6px', fontSize: 12, color: isFav(osc.id) ? '#f7b924' : '#787b86' }}
+                                title={isFav(osc.id) ? 'Remove from favorites' : 'Add to favorites'}
+                                onClick={() => toggleFavoriteIndicator(osc.id)}
+                              >
+                                {isFav(osc.id) ? '★' : '☆'}
+                              </button>
+                            </div>
+                          ))}
+                          {filteredIndicators.map((ind) => (
+                            <div
+                              key={ind.id}
+                              style={{
+                                borderBottom: '1px solid #2a2e39',
+                                padding: '6px 0',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 6,
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => addIndicatorInstance(ind)}
+                                style={{
+                                  flex: 1,
+                                  textAlign: 'left',
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: '#d1d4dc',
+                                  fontSize: 12,
+                                  cursor: 'pointer',
+                                  padding: '2px 0',
+                                }}
+                              >
+                                {ind.name}
+                              </button>
+                              <button
+                                type="button"
+                                className="tv-tf-btn"
+                                style={{ padding: '2px 8px', fontSize: 11 }}
+                                title={`Add ${ind.name}`}
+                                onClick={() => addIndicatorInstance(ind)}
+                              >
+                                + Add
+                              </button>
+                              <button
+                                type="button"
+                                className="tv-tf-btn"
+                                style={{ padding: '2px 6px', fontSize: 12, color: isFav(ind.id) ? '#f7b924' : '#787b86' }}
+                                title={isFav(ind.id) ? 'Remove from favorites' : 'Add to favorites'}
+                                onClick={() => toggleFavoriteIndicator(ind.id)}
+                              >
+                                {isFav(ind.id) ? '★' : '☆'}
+                              </button>
+                            </div>
+                          ))}
                         </div>
                       )}
+
+                      {showScripts && filteredScripts.length > 0 && (
+                        <div>
+                          <div style={{ fontSize: 11, fontWeight: 600, color: '#787b86', textTransform: 'uppercase', marginBottom: 6 }}>
+                            My Scripts
+                          </div>
+                          {filteredScripts.map((script) => {
+                            const favKey = `script:${script.id}`;
+                            return (
+                              <div
+                                key={script.id}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  borderBottom: '1px solid #2a2e39',
+                                  padding: '6px 0',
+                                  gap: 8,
+                                  cursor: 'pointer',
+                                }}
+                                onClick={() => {
+                                  void handleApplyScriptFromModal(script);
+                                }}
+                              >
+                                <span style={{ flex: 1, fontSize: 13 }}>{script.name}</span>
+                                <button
+                                  type="button"
+                                  className="tv-tf-btn"
+                                  style={{ padding: '2px 6px', fontSize: 12, color: isFav(favKey) ? '#f7b924' : '#787b86' }}
+                                  title={isFav(favKey) ? 'Remove from favorites' : 'Add to favorites'}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleFavoriteIndicator(favKey);
+                                  }}
+                                >
+                                  {isFav(favKey) ? '★' : '☆'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="tv-tf-btn"
+                                  style={{ padding: '3px 10px', fontSize: 11 }}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleApplyScriptFromModal(script);
+                                  }}
+                                >
+                                  Apply
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {(!showBuiltins || (oscillatorItems.length === 0 && filteredIndicators.length === 0)) &&
+                        (!showScripts || filteredScripts.length === 0) && (
+                          <div style={{ padding: '24px 0', textAlign: 'center', color: '#787b86', fontSize: 13 }}>
+                            No matching indicators or scripts found.
+                          </div>
+                        )}
                     </div>
-                  );
-                })}
-              </div>
-            )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {showScriptPanel && (
@@ -1849,6 +2506,211 @@ export function App() {
           {alertToast}
         </div>
       )}
+      {showCommandPalette && (() => {
+        const commandItems = [
+          ...watchlist.map((item) => ({
+            id: `sym-${item.symbol}`,
+            category: 'Symbol',
+            label: item.symbol,
+            detail: item.name,
+            onSelect: () => updatePane(activePane.id, { symbol: item.symbol }),
+          })),
+          ...TIMEFRAMES.map((tf) => ({
+            id: `tf-${tf}`,
+            category: 'Timeframe',
+            label: tf,
+            detail: `Switch ${activePane.symbol} to ${tf}`,
+            onSelect: () => updatePane(activePane.id, { timeframe: tf }),
+          })),
+          {
+            id: 'act-indicators',
+            category: 'Action',
+            label: 'Toggle Indicators',
+            detail: showIndicators ? 'Hide indicators panel' : 'Show indicators panel',
+            onSelect: () => setShowIndicators((v) => !v),
+          },
+          {
+            id: 'act-layers',
+            category: 'Action',
+            label: 'Toggle Layers',
+            detail: showLayers ? 'Hide layers panel' : 'Show layers panel',
+            onSelect: () => setShowLayers((v) => !v),
+          },
+          {
+            id: 'act-alerts',
+            category: 'Action',
+            label: 'Toggle Alerts',
+            detail: showAlerts ? 'Hide alerts panel' : 'Show alerts panel',
+            onSelect: () => setShowAlerts((v) => !v),
+          },
+          {
+            id: 'act-pine',
+            category: 'Action',
+            label: 'Toggle Pine Editor',
+            detail: showScriptPanel ? 'Hide Pine Editor' : 'Show Pine Editor',
+            onSelect: () => setShowScriptPanel((v) => !v),
+          },
+          {
+            id: 'act-layout-1x1',
+            category: 'Action',
+            label: 'Switch Layout 1x1',
+            detail: 'Single chart layout',
+            onSelect: () => handleChartCountChange(1),
+          },
+          {
+            id: 'act-layout-1x2',
+            category: 'Action',
+            label: 'Switch Layout 1x2',
+            detail: 'Two-chart layout',
+            onSelect: () => handleChartCountChange(2),
+          },
+          {
+            id: 'act-layout-2x2',
+            category: 'Action',
+            label: 'Switch Layout 2x2',
+            detail: 'Four-chart layout',
+            onSelect: () => handleChartCountChange(4),
+          },
+        ];
+
+        const q = commandQuery.trim().toLowerCase();
+        const filteredCommands = q
+          ? commandItems.filter((item) => {
+              const haystack = `${item.category} ${item.label} ${item.detail}`.toLowerCase();
+              if (haystack.includes(q)) return true;
+              let qi = 0;
+              for (let i = 0; i < haystack.length && qi < q.length; i++) {
+                if (haystack[i] === q[qi]) qi++;
+              }
+              return qi === q.length;
+            })
+          : commandItems;
+
+        const safeIndex = Math.min(commandSelectedIndex, Math.max(0, filteredCommands.length - 1));
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Command Palette"
+            onClick={() => setShowCommandPalette(false)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1200,
+              background: 'rgba(0, 0, 0, 0.55)',
+              display: 'flex',
+              alignItems: 'flex-start',
+              justifyContent: 'center',
+              paddingTop: '14vh',
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: 520,
+                maxWidth: '92vw',
+                background: '#1e222d',
+                border: '1px solid #2a2e39',
+                borderRadius: 8,
+                boxShadow: '0 16px 40px rgba(0, 0, 0, 0.6)',
+                overflow: 'hidden',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderBottom: '1px solid #2a2e39' }}>
+                <Search size={15} color="#787b86" />
+                <input
+                  ref={commandInputRef}
+                  type="text"
+                  value={commandQuery}
+                  onChange={(e) => {
+                    setCommandQuery(e.target.value);
+                    setCommandSelectedIndex(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setCommandSelectedIndex((i) => Math.min(i + 1, Math.max(0, filteredCommands.length - 1)));
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setCommandSelectedIndex((i) => Math.max(i - 1, 0));
+                    } else if (e.key === 'Enter' && filteredCommands[safeIndex]) {
+                      e.preventDefault();
+                      filteredCommands[safeIndex].onSelect();
+                      setShowCommandPalette(false);
+                    }
+                  }}
+                  placeholder="Search symbols, timeframes, or actions..."
+                  style={{
+                    flex: 1,
+                    background: 'transparent',
+                    border: 'none',
+                    outline: 'none',
+                    color: '#d1d4dc',
+                    fontSize: 13,
+                  }}
+                />
+                <span style={{ fontSize: 11, color: '#787b86' }}>ESC</span>
+              </div>
+              <div style={{ maxHeight: 340, overflowY: 'auto', padding: '6px 0' }}>
+                {filteredCommands.length === 0 ? (
+                  <div style={{ padding: '16px 14px', textAlign: 'center', color: '#787b86', fontSize: 12 }}>
+                    No matching commands
+                  </div>
+                ) : (
+                  filteredCommands.map((item, idx) => {
+                    const isSelected = idx === safeIndex;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onMouseEnter={() => setCommandSelectedIndex(idx)}
+                        onClick={() => {
+                          item.onSelect();
+                          setShowCommandPalette(false);
+                        }}
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '8px 14px',
+                          background: isSelected ? 'rgba(41, 98, 255, 0.22)' : 'transparent',
+                          border: 'none',
+                          color: '#d1d4dc',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          fontSize: 13,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 600,
+                              textTransform: 'uppercase',
+                              padding: '2px 6px',
+                              borderRadius: 4,
+                              background: '#2a2e39',
+                              color: '#9db2bd',
+                              minWidth: 68,
+                              textAlign: 'center',
+                            }}
+                          >
+                            {item.category}
+                          </span>
+                          <span style={{ fontWeight: 600 }}>{item.label}</span>
+                        </div>
+                        <span style={{ fontSize: 11, color: '#787b86' }}>{item.detail}</span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

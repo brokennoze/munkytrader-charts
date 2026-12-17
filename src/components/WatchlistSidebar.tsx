@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pencil, Check, Copy, Plus, Trash2, Search, X, ArrowUp, ArrowDown, LayoutGrid, List, Grid3x3 } from 'lucide-react';
+import { Pencil, Check, Copy, Plus, Trash2, Search, X, ArrowUp, ArrowDown, LayoutGrid, List, Grid3x3, Download, Upload } from 'lucide-react';
 import type { WatchlistItem } from '../types/market';
 import { PaperTradingPanel } from './PaperTradingPanel';
 
@@ -433,6 +433,41 @@ export const WatchlistSidebar: React.FC<WatchlistSidebarProps> = ({
   const [draftTitle, setDraftTitle] = useState('');
   const [copiedSymbol, setCopiedSymbol] = useState(false);
   const copyTimeoutRef = useRef<number | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleImportWatchlists = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result ?? ''));
+        if (!Array.isArray(parsed)) return;
+        const valid: SavedWatchlist[] = parsed
+          .filter(
+            (item): item is SavedWatchlist =>
+              typeof item === 'object' &&
+              item !== null &&
+              typeof item.id === 'string' &&
+              typeof item.name === 'string' &&
+              Array.isArray(item.symbols)
+          )
+          .map((item) => ({
+            id: item.id,
+            name: item.name,
+            symbols: item.symbols.filter((s): s is string => typeof s === 'string'),
+          }));
+        if (valid.length > 0) {
+          setWatchlists(valid);
+          setActiveId(valid[0].id);
+        }
+      } catch {
+        // Ignore invalid JSON files
+      }
+    };
+    reader.readAsText(file);
+  };
 
   useEffect(() => {
     return () => {
@@ -1510,6 +1545,39 @@ export const WatchlistSidebar: React.FC<WatchlistSidebarProps> = ({
                 <Trash2 size={13} />
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                const blob = new Blob([JSON.stringify(watchlists, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = 'watchlists-backup.json';
+                link.click();
+                URL.revokeObjectURL(url);
+              }}
+              title="Export watchlists"
+              aria-label="Export watchlists"
+              style={{ background: 'none', border: 'none', color: '#787b86', cursor: 'pointer', padding: 2, display: 'flex' }}
+            >
+              <Download size={13} />
+            </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".json"
+              onChange={handleImportWatchlists}
+              style={{ display: 'none' }}
+            />
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              title="Import watchlists"
+              aria-label="Import watchlists"
+              style={{ background: 'none', border: 'none', color: '#787b86', cursor: 'pointer', padding: 2, display: 'flex' }}
+            >
+              <Upload size={13} />
+            </button>
             <span
               title={headerLedMeta.title}
               style={{
@@ -1539,6 +1607,61 @@ export const WatchlistSidebar: React.FC<WatchlistSidebarProps> = ({
               />
               {headerLedMeta.pillLabel}
             </span>
+            {(() => {
+              const isCryptoMarket =
+                categoryFilter === 'crypto' ||
+                (visibleItems.length > 0 &&
+                  visibleItems.every((i) => getAssetCategory(i.exchange) === 'crypto'));
+              const marketStatusLabel = isCryptoMarket ? '24/7 Crypto' : 'Market Open';
+              return (
+                <>
+                  <span
+                    title={`Showing ${visibleItems.length} of ${baseItems.length} symbols`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      padding: '2px 5px',
+                      borderRadius: 999,
+                      background: '#1e222d',
+                      border: '1px solid #2a2e39',
+                      fontSize: 10,
+                      fontWeight: 600,
+                      color: '#9598a1',
+                      fontVariantNumeric: 'tabular-nums',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {visibleItems.length}/{baseItems.length}
+                  </span>
+                  <span
+                    title={
+                      isCryptoMarket
+                        ? 'Cryptocurrency markets trade 24/7'
+                        : 'Equities & FX markets open'
+                    }
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      padding: '2px 6px',
+                      borderRadius: 999,
+                      background: isCryptoMarket
+                        ? 'rgba(41, 98, 255, 0.14)'
+                        : 'rgba(38, 166, 154, 0.14)',
+                      border: `1px solid ${
+                        isCryptoMarket ? 'rgba(41, 98, 255, 0.35)' : 'rgba(38, 166, 154, 0.35)'
+                      }`,
+                      fontSize: 10,
+                      fontWeight: 600,
+                      color: isCryptoMarket ? '#5b9cf6' : '#26a69a',
+                      flexShrink: 0,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {marketStatusLabel}
+                  </span>
+                </>
+              );
+            })()}
             <div
               role="group"
               aria-label="Watchlist view mode"

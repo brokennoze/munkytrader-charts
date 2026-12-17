@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import type { Candle } from '../types/market';
 import { renderDrawingsStub, type DrawingObject, type DrawingToolType } from '../stubs/drawings';
+import { computeRSI, computeMACD, computeSMA, computeEMA, computeBollinger, computeVWAP, type IndicatorConfig } from '../stubs/indicators';
 
 export type ChartType = 'candlestick' | 'hollow' | 'line' | 'area' | 'heikin-ashi' | 'baseline';
 type PriceScaleMode = 'linear' | 'log' | 'percent';
@@ -29,6 +30,8 @@ interface CandlestickChartProps {
   onContextMenuDrawing?: (id: string, clientX: number, clientY: number) => void;
   visibleCount: number;
   onVisibleCountChange: (count: number) => void;
+  oscillatorMode?: string;
+  activeOscillators?: Array<'rsi' | 'macd'>;
 }
 
 const PADDING = { top: 20, right: 72, bottom: 28, left: 12 };
@@ -42,6 +45,14 @@ interface ChartSettings {
 }
 
 const CHART_SETTINGS_STORAGE_KEY = 'chartview_chart_settings_v1';
+const MAIN_CHART_RATIO_STORAGE_KEY = 'chartview_main_chart_ratio_v1';
+const DEFAULT_MAIN_CHART_RATIO = 0.70;
+const MIN_MAIN_CHART_RATIO = 0.40;
+const MAX_MAIN_CHART_RATIO = 0.85;
+
+const clampMainChartRatio = (val: number): number =>
+  Math.min(MAX_MAIN_CHART_RATIO, Math.max(MIN_MAIN_CHART_RATIO, val));
+
 const DEFAULT_CHART_SETTINGS: ChartSettings = {
   bullColor: '#26a69a',
   bearColor: '#ef5350',
@@ -54,9 +65,14 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   chartType: propChartType = 'candlestick',
   activeTool,
   drawings = [],
+  indicators = [],
+  alerts = [],
+  scriptPlot,
   visibleCount,
   onVisibleCountChange,
   onContextMenu,
+  oscillatorMode = 'rsi',
+  activeOscillators = ['rsi'],
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -69,9 +85,33 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     setPanOffset(0);
   }
   const [crosshair, setCrosshair] = useState<{ x: number; y: number } | null>(null);
+  const crosshairPriceRef = useRef<number | null>(null);
   const [hoveredCandle, setHoveredCandle] = useState<Candle | null>(null);
   const [scaleMode, setScaleMode] = useState<PriceScaleMode>('linear');
   const [yZoomFactor, setYZoomFactor] = useState(1);
+  const [oscYZoom, setOscYZoom] = useState<Record<string, number>>({});
+  const isOscYDraggingRef = useRef<string | null>(null);
+  const [mainChartRatio, setMainChartRatio] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem(MAIN_CHART_RATIO_STORAGE_KEY);
+      if (saved !== null) {
+        const parsed = parseFloat(saved);
+        if (!Number.isNaN(parsed)) {
+          return clampMainChartRatio(parsed);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_MAIN_CHART_RATIO;
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(MAIN_CHART_RATIO_STORAGE_KEY, String(mainChartRatio));
+    } catch {
+      // ignore storage errors
+    }
+  }, [mainChartRatio]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chartSettings, setChartSettings] = useState<ChartSettings>(() => {
     try {
@@ -114,6 +154,13 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   });
   const [showPatterns, setShowPatterns] = useState(false);
   const [showSessionHL, setShowSessionHL] = useState(false);
+  const [showSessions, setShowSessions] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('chartview_show_sessions_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [localChartType, setLocalChartType] = useState<ChartType | null>(null);
   const activeChartType: ChartType = localChartType ?? propChartType;
 
@@ -124,6 +171,14 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       // ignore storage errors
     }
   }, [showVpvr]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('chartview_show_sessions_v1', String(showSessions));
+    } catch {
+      // ignore storage errors
+    }
+  }, [showSessions]);
 
   const isMagnetActive = magnetEnabled || isCtrlHeld;
 
@@ -210,8 +265,11 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     ctx.fillRect(0, 0, size.width, size.height);
 
     const chartW = size.width - PADDING.left - PADDING.right;
-    const chartH = size.height - PADDING.top - PADDING.bottom;
-    if (chartW <= 0 || chartH <= 0 || candles.length === 0) return;
+    const totalPlotH = size.height - PADDING.top - PADDING.bottom;
+    if (chartW <= 0 || totalPlotH <= 0 || candles.length === 0) return;
+
+    const showOsc = activeOscillators.length > 0 && oscillatorMode !== 'off';
+    const chartH = showOsc ? Math.round(totalPlotH * mainChartRatio) : totalPlotH;
 
     const clampedCount = Math.min(Math.max(visibleCount, MIN_VISIBLE), candles.length);
     const maxOffset = Math.max(0, candles.length - clampedCount);
@@ -283,9 +341,41 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       ctx.fillText(formatAxisVal(val), PADDING.left + chartW + 8, y + 4);
     }
 
+    // Background symbol watermark
+    if (symbol) {
+      ctx.save();
+      ctx.font = 'bold 44px sans-serif';
+      ctx.fillStyle = 'rgba(209, 212, 220, 0.045)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(symbol, PADDING.left + chartW / 2, PADDING.top + chartH / 2);
+      ctx.restore();
+    }
+
     // Volume histogram overlay (bottom 18% of plot area)
     const step = chartW / visible.length;
     const bodyWidth = Math.max(2, Math.min(18, step * 0.65));
+
+    // Alternating UTC day session shading
+    if (showSessions && visible.length > 0) {
+      ctx.fillStyle = 'rgba(41, 98, 255, 0.04)';
+      let prevDay = new Date(visible[0].time * 1000).getUTCDay();
+      let isShaded = false;
+      let runStartIdx = 0;
+      for (let idx = 1; idx <= visible.length; idx++) {
+        const day = idx < visible.length ? new Date(visible[idx].time * 1000).getUTCDay() : -1;
+        if (day !== prevDay) {
+          if (isShaded) {
+            const xStart = PADDING.left + runStartIdx * step;
+            const xWidth = (idx - runStartIdx) * step;
+            ctx.fillRect(xStart, PADDING.top, xWidth, chartH);
+          }
+          isShaded = !isShaded;
+          runStartIdx = idx;
+          prevDay = day;
+        }
+      }
+    }
     let maxVolume = 1;
     for (const c of visible) {
       if ((c.volume || 0) > maxVolume) maxVolume = c.volume || 0;
@@ -566,6 +656,119 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       ctx.restore();
     }
 
+    // Overlay Indicators & Script Plots
+    const activeIndicators = (indicators as IndicatorConfig[]).filter((ind) => ind.enabled);
+    const typedScriptPlot = scriptPlot as
+      | {
+          lines?: Array<{ id?: string; color?: string; values: (number | null)[] }>;
+          markers?: Array<{ time: number; type: 'buy' | 'sell'; price: number; reason?: string }>;
+        }
+      | null
+      | undefined;
+
+    if (
+      activeIndicators.length > 0 ||
+      (typedScriptPlot && ((typedScriptPlot.lines?.length ?? 0) > 0 || (typedScriptPlot.markers?.length ?? 0) > 0))
+    ) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(PADDING.left, PADDING.top, chartW, chartH);
+      ctx.clip();
+
+      const drawSeries = (values: (number | null)[], offset = 0) => {
+        ctx.beginPath();
+        let started = false;
+        for (let i = startIdx; i < endIdx; i++) {
+          const srcIdx = i - offset;
+          const val = srcIdx >= 0 && srcIdx < values.length ? values[srcIdx] : null;
+          if (val === null || val === undefined || Number.isNaN(val)) {
+            started = false;
+            continue;
+          }
+          const x = PADDING.left + (i - startIdx) * step + step / 2;
+          const y = priceToY(val);
+          if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+        }
+        ctx.stroke();
+      };
+
+      for (const ind of activeIndicators) {
+        const dash =
+          ind.lineStyle === 'dashed' ? [6, 4] : ind.lineStyle === 'dotted' ? [2, 3] : [];
+        const offset = ind.offset ?? 0;
+
+        ctx.save();
+        ctx.strokeStyle = ind.color;
+        ctx.lineWidth = ind.lineWidth ?? 1.5;
+        ctx.setLineDash(dash);
+        ctx.globalAlpha = ind.opacity ?? 1;
+
+        if (ind.id.startsWith('sma')) {
+          drawSeries(computeSMA(candles, ind.period ?? 20, ind.source), offset);
+        } else if (ind.id.startsWith('ema')) {
+          drawSeries(computeEMA(candles, ind.period ?? 21, ind.source), offset);
+        } else if (ind.id.startsWith('bb')) {
+          const bb = computeBollinger(candles, ind.period ?? 20, ind.stdDev ?? 2, ind.source);
+          drawSeries(bb.upper, offset);
+          drawSeries(bb.mid, offset);
+          drawSeries(bb.lower, offset);
+        } else if (ind.id.startsWith('vwap')) {
+          drawSeries(computeVWAP(candles), offset);
+        }
+
+        ctx.restore();
+      }
+
+      if (typedScriptPlot?.lines) {
+        for (const line of typedScriptPlot.lines) {
+          if (!line.values || line.values.length === 0) continue;
+          ctx.save();
+          ctx.strokeStyle = line.color || '#2962ff';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([]);
+          drawSeries(line.values, 0);
+          ctx.restore();
+        }
+      }
+
+      if (typedScriptPlot?.markers && typedScriptPlot.markers.length > 0) {
+        const timeToVisIdx = new Map<number, number>();
+        visible.forEach((c, idx) => timeToVisIdx.set(c.time, idx));
+        ctx.font = '700 10px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'center';
+
+        for (const marker of typedScriptPlot.markers) {
+          const visIdx = timeToVisIdx.get(marker.time);
+          if (visIdx === undefined) continue;
+          const x = PADDING.left + visIdx * step + step / 2;
+          const y = priceToY(marker.price);
+          const isBuy = marker.type === 'buy';
+          ctx.fillStyle = isBuy ? '#26a69a' : '#ef5350';
+
+          ctx.beginPath();
+          if (isBuy) {
+            ctx.moveTo(x, y + 4);
+            ctx.lineTo(x - 5, y + 12);
+            ctx.lineTo(x + 5, y + 12);
+          } else {
+            ctx.moveTo(x, y - 4);
+            ctx.lineTo(x - 5, y - 12);
+            ctx.lineTo(x + 5, y - 12);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillText(isBuy ? 'B' : 'S', x, isBuy ? y + 23 : y - 15);
+        }
+      }
+
+      ctx.restore();
+    }
+
     // Auto Candlestick Pattern Recognition
     if (showPatterns) {
       ctx.save();
@@ -649,7 +852,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         .getMinutes()
         .toString()
         .padStart(2, '0')}`;
-      ctx.fillText(label, x, PADDING.top + chartH + 18);
+      ctx.fillText(label, x, PADDING.top + totalPlotH + 18);
     });
 
     // Future drawings overlay stub
@@ -781,11 +984,14 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       // Price badge on right axis
       const hoverVal =
         maxVal - ((drawY - PADDING.top) / chartH) * valRange;
+      crosshairPriceRef.current = hoverVal;
       ctx.fillStyle = '#2a2e39';
       ctx.fillRect(PADDING.left + chartW + 2, drawY - 10, 66, 20);
       ctx.fillStyle = '#d1d4dc';
       ctx.textAlign = 'left';
       ctx.fillText(formatAxisVal(hoverVal), PADDING.left + chartW + 8, drawY + 4);
+    } else {
+      crosshairPriceRef.current = null;
     }
 
     // Session High/Low Overlay
@@ -815,17 +1021,23 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         ctx.lineTo(PADDING.left + chartW, ly);
         ctx.stroke();
 
-        // Price-axis badge
+        // Compact H / L pill badge on right price axis
         ctx.setLineDash([]);
+        const badgeX = PADDING.left + chartW + 2;
+        const badgeY = ly - 9;
+        const badgeW = PADDING.right - 4;
+        const badgeH = 18;
         ctx.fillStyle = lvl.color;
-        ctx.fillRect(PADDING.left + chartW + 2, ly - 10, PADDING.right - 4, 20);
+        ctx.beginPath();
+        ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 9);
+        ctx.fill();
         ctx.fillStyle = '#ffffff';
-        ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.font = 'bold 10px -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(
           `${lvl.label} ${formatAxisVal(lvl.price)}`,
-          PADDING.left + chartW + 6,
-          ly + 4
+          badgeX + 6,
+          ly + 3.5
         );
         ctx.restore();
       }
@@ -848,10 +1060,348 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
       ctx.stroke();
       ctx.restore();
     }
-  }, [candles, heikinAshiCandles, size, visibleCount, panOffset, crosshair, drawings, formatPrice, highlightedBarIdx, scaleMode, yZoomFactor, isMagnetActive, measureRange, showVpvr, showPatterns, showSessionHL, activeChartType, chartSettings]);
+
+    // Visual Alert Lines
+    const typedAlerts = (Array.isArray(alerts) ? alerts : []) as Array<{
+      id: string;
+      symbol: string;
+      price: number;
+      condition: string;
+      triggered?: boolean;
+    }>;
+    for (const alert of typedAlerts) {
+      if (!alert || alert.triggered || alert.symbol !== symbol || typeof alert.price !== 'number') {
+        continue;
+      }
+      const ay = priceToY(alert.price);
+      if (ay < PADDING.top || ay > PADDING.top + chartH) continue;
+
+      ctx.save();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(PADDING.left, ay);
+      ctx.lineTo(PADDING.left + chartW, ay);
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(PADDING.left + chartW + 2, ay - 10, PADDING.right - 4, 20);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        `🔔 ${formatAxisVal(alert.price)}`,
+        PADDING.left + chartW + 6,
+        ay + 4
+      );
+      ctx.restore();
+    }
+
+    // Oscillator Sub-Pane(s) (RSI / MACD)
+    if (showOsc) {
+      const totalOscH = totalPlotH - chartH;
+      const paneSlotH = totalOscH / activeOscillators.length;
+      for (let paneIdx = 0; paneIdx < activeOscillators.length; paneIdx++) {
+        const oscType = activeOscillators[paneIdx];
+        const oscTop = PADDING.top + chartH + paneIdx * paneSlotH + 6;
+        const oscH = paneSlotH - 6;
+        if (oscH <= 10) continue;
+        const zoom = oscYZoom[oscType] ?? 1;
+
+        ctx.save();
+        // Crisp horizontal divider
+        ctx.strokeStyle = '#2a2e39';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(PADDING.left, oscTop - 3);
+        ctx.lineTo(PADDING.left + chartW, oscTop - 3);
+        ctx.stroke();
+
+        if (oscType === 'macd') {
+          const { macd, signal, histogram } = computeMACD(candles, 12, 26, 9);
+          const visMacd = macd.slice(startIdx, endIdx);
+          const visSignal = signal.slice(startIdx, endIdx);
+          const visHist = histogram.slice(startIdx, endIdx);
+
+          let oMin = 0;
+          let oMax = 0;
+          for (let i = 0; i < visMacd.length; i++) {
+            const m = visMacd[i];
+            const s = visSignal[i];
+            const h = visHist[i];
+            if (m !== null) {
+              if (m < oMin) oMin = m;
+              if (m > oMax) oMax = m;
+            }
+            if (s !== null) {
+              if (s < oMin) oMin = s;
+              if (s > oMax) oMax = s;
+            }
+            if (h !== null) {
+              if (h < oMin) oMin = h;
+              if (h > oMax) oMax = h;
+            }
+          }
+          const scaledMax = oMax / zoom;
+          const scaledMin = oMin / zoom;
+          const oRange = scaledMax - scaledMin || 1;
+          const macdToY = (v: number) => oscTop + ((scaledMax - v) / oRange) * oscH;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(PADDING.left, oscTop, chartW, oscH);
+          ctx.clip();
+
+          // Zero line
+          const zeroY = macdToY(0);
+          ctx.strokeStyle = 'rgba(120, 123, 134, 0.35)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(PADDING.left, zeroY);
+          ctx.lineTo(PADDING.left + chartW, zeroY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Histogram bars
+          const barW = Math.max(1, step * 0.6);
+          for (let i = 0; i < visHist.length; i++) {
+            const h = visHist[i];
+            if (h === null) continue;
+            const x = PADDING.left + i * step + step / 2 - barW / 2;
+            const y = macdToY(h);
+            ctx.fillStyle = h >= 0 ? 'rgba(38, 166, 154, 0.6)' : 'rgba(239, 83, 80, 0.6)';
+            ctx.fillRect(x, Math.min(y, zeroY), barW, Math.max(1, Math.abs(y - zeroY)));
+          }
+
+          // MACD line
+          ctx.strokeStyle = '#2962ff';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          let started = false;
+          for (let i = 0; i < visMacd.length; i++) {
+            const m = visMacd[i];
+            if (m === null) continue;
+            const x = PADDING.left + i * step + step / 2;
+            const y = macdToY(m);
+            if (!started) {
+              ctx.moveTo(x, y);
+              started = true;
+            } else {
+              ctx.lineTo(x, y);
+            }
+          }
+          ctx.stroke();
+
+          // Signal line
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          started = false;
+          for (let i = 0; i < visSignal.length; i++) {
+            const s = visSignal[i];
+            if (s === null) continue;
+            const x = PADDING.left + i * step + step / 2;
+            const y = macdToY(s);
+            if (!started) {
+              ctx.moveTo(x, y);
+              started = true;
+            } else {
+              ctx.lineTo(x, y);
+            }
+          }
+          ctx.stroke();
+          ctx.restore();
+
+          // Right-axis labels
+          ctx.fillStyle = '#787b86';
+          ctx.font = '10px -apple-system, BlinkMacSystemFont, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText(scaledMax.toFixed(2), PADDING.left + chartW + 8, oscTop + 10);
+          ctx.fillText('0.00', PADDING.left + chartW + 8, zeroY + 3);
+          ctx.fillText(scaledMin.toFixed(2), PADDING.left + chartW + 8, oscTop + oscH - 2);
+          ctx.fillText('MACD (12, 26, 9)', PADDING.left + 6, oscTop + 12);
+
+          if (
+            crosshair &&
+            crosshair.x >= PADDING.left &&
+            crosshair.x <= PADDING.left + chartW &&
+            crosshair.y >= oscTop &&
+            crosshair.y <= oscTop + oscH
+          ) {
+            const hoverOscVal = scaledMax - ((crosshair.y - oscTop) / oscH) * oRange;
+            ctx.fillStyle = '#2a2e39';
+            ctx.fillRect(PADDING.left + chartW + 2, crosshair.y - 10, 66, 20);
+            ctx.fillStyle = '#d1d4dc';
+            ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(hoverOscVal.toFixed(2), PADDING.left + chartW + 8, crosshair.y + 4);
+          }
+        } else {
+          // RSI (default)
+          const rsiValues = computeRSI(candles, 14);
+          const rsiSma: (number | null)[] = new Array(candles.length).fill(null);
+          for (let i = 0; i < rsiValues.length; i++) {
+            if (i < 13) continue;
+            let sum = 0;
+            let count = 0;
+            for (let j = i - 13; j <= i; j++) {
+              if (rsiValues[j] !== null) {
+                sum += rsiValues[j]!;
+                count++;
+              }
+            }
+            if (count === 14) {
+              rsiSma[i] = sum / 14;
+            }
+          }
+
+          const visRsi = rsiValues.slice(startIdx, endIdx);
+          const visRsiSma = rsiSma.slice(startIdx, endIdx);
+          const rsiHalf = 50 / zoom;
+          const rsiMin = 50 - rsiHalf;
+          const rsiMax = 50 + rsiHalf;
+          const rsiRange = rsiMax - rsiMin;
+          const rsiToY = (v: number) => oscTop + ((rsiMax - v) / rsiRange) * oscH;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(PADDING.left, oscTop, chartW, oscH);
+          ctx.clip();
+
+          const y70 = rsiToY(70);
+          const y30 = rsiToY(30);
+
+          // Shade 30-70 band
+          ctx.fillStyle = 'rgba(126, 87, 194, 0.08)';
+          ctx.fillRect(PADDING.left, y70, chartW, y30 - y70);
+
+          // Dashed 70 and 30 reference lines
+          ctx.strokeStyle = 'rgba(120, 123, 134, 0.4)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(PADDING.left, y70);
+          ctx.lineTo(PADDING.left + chartW, y70);
+          ctx.moveTo(PADDING.left, y30);
+          ctx.lineTo(PADDING.left + chartW, y30);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Purple RSI line
+          ctx.strokeStyle = '#7e57c2';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          let started = false;
+          for (let i = 0; i < visRsi.length; i++) {
+            const v = visRsi[i];
+            if (v === null) continue;
+            const x = PADDING.left + i * step + step / 2;
+            const y = rsiToY(v);
+            if (!started) {
+              ctx.moveTo(x, y);
+              started = true;
+            } else {
+              ctx.lineTo(x, y);
+            }
+          }
+          ctx.stroke();
+
+          // Yellow SMA(14) line
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          started = false;
+          for (let i = 0; i < visRsiSma.length; i++) {
+            const v = visRsiSma[i];
+            if (v === null) continue;
+            const x = PADDING.left + i * step + step / 2;
+            const y = rsiToY(v);
+            if (!started) {
+              ctx.moveTo(x, y);
+              started = true;
+            } else {
+              ctx.lineTo(x, y);
+            }
+          }
+          ctx.stroke();
+          ctx.restore();
+
+          // Right-axis labels
+          ctx.fillStyle = '#787b86';
+          ctx.font = '10px -apple-system, BlinkMacSystemFont, sans-serif';
+          ctx.textAlign = 'left';
+          for (const lvl of [80, 60, 40, 20]) {
+            const ly = rsiToY(lvl);
+            if (ly >= oscTop + 6 && ly <= oscTop + oscH - 2) {
+              ctx.fillText(`${lvl}.00`, PADDING.left + chartW + 8, ly + 3);
+            }
+          }
+          ctx.fillText('RSI (14)', PADDING.left + 6, oscTop + 12);
+
+          if (
+            crosshair &&
+            crosshair.x >= PADDING.left &&
+            crosshair.x <= PADDING.left + chartW &&
+            crosshair.y >= oscTop &&
+            crosshair.y <= oscTop + oscH
+          ) {
+            const hoverOscVal = rsiMax - ((crosshair.y - oscTop) / oscH) * rsiRange;
+            ctx.fillStyle = '#2a2e39';
+            ctx.fillRect(PADDING.left + chartW + 2, crosshair.y - 10, 66, 20);
+            ctx.fillStyle = '#d1d4dc';
+            ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(hoverOscVal.toFixed(2), PADDING.left + chartW + 8, crosshair.y + 4);
+          }
+        }
+        ctx.restore();
+      }
+    }
+  }, [candles, heikinAshiCandles, size, visibleCount, panOffset, crosshair, drawings, indicators, alerts, scriptPlot, symbol, formatPrice, highlightedBarIdx, scaleMode, yZoomFactor, oscYZoom, isMagnetActive, measureRange, showVpvr, showPatterns, showSessionHL, showSessions, activeChartType, chartSettings, oscillatorMode, activeOscillators, mainChartRatio]);
+
+  const getSubPaneAtY = useCallback(
+    (y: number): { oscType: string; subTop: number; subH: number } | null => {
+      const showOsc = activeOscillators.length > 0 && oscillatorMode !== 'off';
+      if (!showOsc) return null;
+      const totalPlotH = size.height - PADDING.top - PADDING.bottom;
+      if (totalPlotH <= 0) return null;
+      const chartH = Math.round(totalPlotH * mainChartRatio);
+      const totalOscH = totalPlotH - chartH;
+      const paneSlotH = totalOscH / activeOscillators.length;
+      for (let paneIdx = 0; paneIdx < activeOscillators.length; paneIdx++) {
+        const subTop = PADDING.top + chartH + paneIdx * paneSlotH + 6;
+        const subH = paneSlotH - 6;
+        if (subH > 10 && y >= subTop && y <= subTop + subH) {
+          return { oscType: activeOscillators[paneIdx], subTop, subH };
+        }
+      }
+      return null;
+    },
+    [activeOscillators, oscillatorMode, size.height, mainChartRatio]
+  );
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    if (x >= size.width - PADDING.right) {
+      const subPane = getSubPaneAtY(y);
+      if (subPane) {
+        const factor = e.deltaY > 0 ? 0.9 : 1.1;
+        setOscYZoom((prev) => {
+          const cur = prev[subPane.oscType] ?? 1;
+          return {
+            ...prev,
+            [subPane.oscType]: Math.min(4, Math.max(0.25, cur * factor)),
+          };
+        });
+        return;
+      }
+    }
     const delta = e.deltaY > 0 ? 6 : -6;
     const next = Math.min(MAX_VISIBLE, Math.max(MIN_VISIBLE, visibleCount + delta));
     onVisibleCountChange(next);
@@ -941,7 +1491,14 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    if (e.button === 0 && x > size.width - PADDING.right) {
+    if (e.button === 0 && x >= size.width - PADDING.right) {
+      const subPane = getSubPaneAtY(y);
+      if (subPane) {
+        isOscYDraggingRef.current = subPane.oscType;
+        yDragStartYRef.current = e.clientY;
+        yDragStartZoomRef.current = oscYZoom[subPane.oscType] ?? 1;
+        return;
+      }
       isYDraggingRef.current = true;
       yDragStartYRef.current = e.clientY;
       yDragStartZoomRef.current = yZoomFactor;
@@ -978,6 +1535,15 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
     setIsHoveringPriceAxis(
       x > size.width - PADDING.right && y >= PADDING.top && y <= PADDING.top + chartH
     );
+
+    if (isOscYDraggingRef.current) {
+      const oscType = isOscYDraggingRef.current;
+      const dy = e.clientY - yDragStartYRef.current;
+      const factor = Math.exp(-dy * 0.008);
+      const nextZoom = Math.min(4, Math.max(0.25, yDragStartZoomRef.current * factor));
+      setOscYZoom((prev) => ({ ...prev, [oscType]: nextZoom }));
+      return;
+    }
 
     if (isYDraggingRef.current) {
       const dy = e.clientY - yDragStartYRef.current;
@@ -1024,13 +1590,20 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   const handleMouseUp = () => {
     isDraggingRef.current = false;
     isYDraggingRef.current = false;
+    isOscYDraggingRef.current = null;
     isMeasuringRef.current = false;
   };
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
-    if (x > size.width - PADDING.right) {
+    const y = e.clientY - rect.top;
+    if (x >= size.width - PADDING.right) {
+      const subPane = getSubPaneAtY(y);
+      if (subPane) {
+        setOscYZoom((prev) => ({ ...prev, [subPane.oscType]: 1 }));
+        return;
+      }
       setYZoomFactor(1);
     }
   };
@@ -1121,6 +1694,7 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
   };
 
   const displayCandle = hoveredCandle ?? candles[candles.length - 1];
+  const latestClose = candles[candles.length - 1]?.close;
   const displayChangePct =
     displayCandle && displayCandle.open !== 0
       ? ((displayCandle.close - displayCandle.open) / displayCandle.open) * 100
@@ -1160,6 +1734,72 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           )}
         </div>
       )}
+      {latestClose !== undefined && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 28,
+            left: 12,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            zIndex: 5,
+            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              window.dispatchEvent(
+                new CustomEvent('chartview:quick-order', {
+                  detail: { symbol, side: 'SHORT', price: latestClose },
+                })
+              );
+            }}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              padding: '3px 8px',
+              background: 'rgba(239, 83, 80, 0.12)',
+              border: '1px solid #ef5350',
+              borderRadius: 4,
+              color: '#ef5350',
+              cursor: 'pointer',
+              lineHeight: 1.15,
+            }}
+          >
+            <span style={{ fontSize: 11, fontWeight: 700 }}>{formatPrice(latestClose)}</span>
+            <span style={{ fontSize: 9, fontWeight: 600, letterSpacing: '0.04em' }}>SELL</span>
+          </button>
+          <span style={{ fontSize: 10, color: '#787b86', fontWeight: 600 }}>0.00</span>
+          <button
+            type="button"
+            onClick={() => {
+              window.dispatchEvent(
+                new CustomEvent('chartview:quick-order', {
+                  detail: { symbol, side: 'LONG', price: latestClose },
+                })
+              );
+            }}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-end',
+              padding: '3px 8px',
+              background: 'rgba(41, 98, 255, 0.12)',
+              border: '1px solid #2962ff',
+              borderRadius: 4,
+              color: '#2962ff',
+              cursor: 'pointer',
+              lineHeight: 1.15,
+            }}
+          >
+            <span style={{ fontSize: 11, fontWeight: 700 }}>{formatPrice(latestClose)}</span>
+            <span style={{ fontSize: 9, fontWeight: 600, letterSpacing: '0.04em' }}>BUY</span>
+          </button>
+        </div>
+      )}
       <canvas
         ref={canvasRef}
         className="chart-canvas"
@@ -1176,15 +1816,99 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
         }}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
-        onMouseLeave={() => {
+        onMouseLeave={(e) => {
           isDraggingRef.current = false;
           isYDraggingRef.current = false;
           isMeasuringRef.current = false;
           setIsHoveringPriceAxis(false);
-          setCrosshair(null);
-          setHoveredCandle(null);
+          if ((e.relatedTarget as HTMLElement | null)?.dataset?.quickAlert !== 'true') {
+            setCrosshair(null);
+            setHoveredCandle(null);
+          }
         }}
       />
+      {activeOscillators.length > 0 && oscillatorMode !== 'off' && (
+        <div
+          onMouseDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const totalPlotH = size.height - PADDING.top - PADDING.bottom;
+            if (totalPlotH <= 0) return;
+            const handleMouseMove = (moveEvent: MouseEvent) => {
+              const rect = containerRef.current?.getBoundingClientRect();
+              if (!rect) return;
+              const relY = moveEvent.clientY - rect.top - PADDING.top;
+              setMainChartRatio(clampMainChartRatio(relY / totalPlotH));
+            };
+            const handleMouseUp = () => {
+              window.removeEventListener('mousemove', handleMouseMove);
+              window.removeEventListener('mouseup', handleMouseUp);
+            };
+            window.addEventListener('mousemove', handleMouseMove);
+            window.addEventListener('mouseup', handleMouseUp);
+          }}
+          style={{
+            position: 'absolute',
+            top:
+              PADDING.top +
+              Math.round((size.height - PADDING.top - PADDING.bottom) * mainChartRatio) -
+              3,
+            left: PADDING.left,
+            right: PADDING.right,
+            height: 6,
+            cursor: 'ns-resize',
+            zIndex: 15,
+          }}
+        />
+      )}
+      {crosshair !== null &&
+        crosshair.x >= PADDING.left &&
+        crosshair.x <= size.width - PADDING.right &&
+        crosshair.y >= PADDING.top &&
+        crosshair.y <= size.height - PADDING.bottom && (
+          <button
+            type="button"
+            data-quick-alert="true"
+            title="Add price alert"
+            onClick={(e) => {
+              e.stopPropagation();
+              const price = crosshairPriceRef.current;
+              if (price !== null) {
+                window.dispatchEvent(
+                  new CustomEvent('chartview:quick-alert', { detail: { symbol, price } })
+                );
+              }
+            }}
+            onMouseLeave={(e) => {
+              if ((e.relatedTarget as HTMLElement | null)?.tagName !== 'CANVAS') {
+                setCrosshair(null);
+                setHoveredCandle(null);
+              }
+            }}
+            style={{
+              position: 'absolute',
+              top: crosshair.y - 10,
+              right: PADDING.right + 2,
+              width: 20,
+              height: 20,
+              padding: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: '#2962ff',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: 3,
+              fontSize: 14,
+              fontWeight: 600,
+              lineHeight: 1,
+              cursor: 'pointer',
+              zIndex: 15,
+            }}
+          >
+            +
+          </button>
+        )}
       {goToDateOpen && (
         <form
           onSubmit={handleGoToDateSubmit}
@@ -1250,10 +1974,6 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
           alignItems: 'center',
           gap: 6,
           zIndex: 5,
-          backgroundColor: 'rgba(30, 34, 45, 0.9)',
-          border: '1px solid #2a2e39',
-          borderRadius: 6,
-          padding: '3px 6px',
         }}
       >
         {panOffset > 0 && (
@@ -1262,12 +1982,13 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             onClick={() => setPanOffset(0)}
             title="Jump to Latest"
             style={{
-              padding: '3px 7px',
+              height: 26,
+              padding: '0 8px',
               fontSize: 11,
               fontWeight: 600,
               borderRadius: 4,
-              border: 'none',
-              backgroundColor: 'rgba(41, 98, 255, 0.18)',
+              border: '1px solid #2a2e39',
+              backgroundColor: 'rgba(30, 34, 45, 0.92)',
               color: '#d1d4dc',
               cursor: 'pointer',
               display: 'flex',
@@ -1279,289 +2000,304 @@ export const CandlestickChart: React.FC<CandlestickChartProps> = ({
             <span>Latest</span>
           </button>
         )}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            borderRadius: 4,
-            overflow: 'hidden',
-            border: '1px solid #2a2e39',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() =>
-              setLocalChartType((prev) => (prev === 'heikin-ashi' ? null : 'heikin-ashi'))
-            }
-            title="Heikin-Ashi Candles"
-            style={{
-              padding: '3px 6px',
-              fontSize: 11,
-              fontWeight: 500,
-              border: 'none',
-              cursor: 'pointer',
-              backgroundColor: activeChartType === 'heikin-ashi' ? '#2962ff' : 'transparent',
-              color: activeChartType === 'heikin-ashi' ? '#ffffff' : '#787b86',
-            }}
-          >
-            HA
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setLocalChartType((prev) => (prev === 'baseline' ? null : 'baseline'))
-            }
-            title="Baseline Chart"
-            style={{
-              padding: '3px 6px',
-              fontSize: 11,
-              fontWeight: 500,
-              border: 'none',
-              borderLeft: '1px solid #2a2e39',
-              cursor: 'pointer',
-              backgroundColor: activeChartType === 'baseline' ? '#2962ff' : 'transparent',
-              color: activeChartType === 'baseline' ? '#ffffff' : '#787b86',
-            }}
-          >
-            Base
-          </button>
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowSessionHL((prev) => !prev)}
-          title="Session High/Low Reference Lines"
-          style={{
-            padding: '3px 6px',
-            fontSize: 11,
-            fontWeight: 500,
-            borderRadius: 4,
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: showSessionHL ? '#2962ff' : 'transparent',
-            color: showSessionHL ? '#ffffff' : '#787b86',
-            display: 'flex',
-            alignItems: 'center',
-          }}
-        >
-          <span>H/L</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowPatterns((prev) => !prev)}
-          title="Auto Candlestick Pattern Recognition"
-          style={{
-            padding: '3px 6px',
-            fontSize: 11,
-            fontWeight: 500,
-            borderRadius: 4,
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: showPatterns ? '#2962ff' : 'transparent',
-            color: showPatterns ? '#ffffff' : '#787b86',
-            display: 'flex',
-            alignItems: 'center',
-          }}
-        >
-          <span>Patterns</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowVpvr((prev) => !prev)}
-          title="Volume Profile Visible Range (VPVR)"
-          style={{
-            padding: '3px 6px',
-            fontSize: 11,
-            fontWeight: 500,
-            borderRadius: 4,
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: showVpvr ? '#2962ff' : 'transparent',
-            color: showVpvr ? '#ffffff' : '#787b86',
-            display: 'flex',
-            alignItems: 'center',
-          }}
-        >
-          <span>VPVR</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setMagnetEnabled((prev) => !prev)}
-          title="OHLC Magnet Mode (Hold Ctrl/Cmd)"
-          style={{
-            padding: '3px 6px',
-            fontSize: 11,
-            fontWeight: 500,
-            borderRadius: 4,
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: isMagnetActive ? '#2962ff' : 'transparent',
-            color: isMagnetActive ? '#ffffff' : '#787b86',
-            display: 'flex',
-            alignItems: 'center',
-          }}
-        >
-          <span>Magnet</span>
-        </button>
-        <button
-          type="button"
-          onClick={openGoToDate}
-          title="Go to Date (Alt+G)"
-          style={{
-            padding: '3px 5px',
-            fontSize: 11,
-            fontWeight: 500,
-            borderRadius: 4,
-            border: 'none',
-            cursor: 'pointer',
-            backgroundColor: goToDateOpen ? '#2962ff' : 'transparent',
-            color: goToDateOpen ? '#ffffff' : '#787b86',
-            display: 'flex',
-            alignItems: 'center',
-          }}
-        >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-            <line x1="16" y1="2" x2="16" y2="6" />
-            <line x1="8" y1="2" x2="8" y2="6" />
-            <line x1="3" y1="10" x2="21" y2="10" />
-          </svg>
-        </button>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 2,
-            paddingLeft: 4,
-            borderLeft: '1px solid #2a2e39',
-          }}
-        >
-          {(
-            [
-              { key: 'log', label: 'L', title: 'Logarithmic Scale' },
-              { key: 'percent', label: '%', title: 'Percentage Scale' },
-              { key: 'linear', label: 'A', title: 'Auto / Linear Scale' },
-            ] as const
-          ).map(({ key, label, title }) => {
-            const isActive = scaleMode === key && (key !== 'linear' || yZoomFactor === 1);
-            return (
-              <button
-                key={key}
-                type="button"
-                title={title}
-                onClick={() => {
-                  if (key === 'linear') {
-                    setScaleMode('linear');
-                    setYZoomFactor(1);
-                  } else {
-                    setScaleMode((prev) => (prev === key ? 'linear' : key));
-                  }
-                }}
-                style={{
-                  padding: '2px 5px',
-                  fontSize: 10,
-                  fontWeight: 600,
-                  borderRadius: 3,
-                  border: 'none',
-                  cursor: 'pointer',
-                  backgroundColor: isActive ? '#2962ff' : 'transparent',
-                  color: isActive ? '#ffffff' : '#787b86',
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
         <button
           type="button"
           onClick={() => setSettingsOpen((prev) => !prev)}
-          title="Chart Appearance Settings"
+          title="Chart Settings"
           style={{
-            padding: '2px 6px',
-            fontSize: 12,
+            width: 26,
+            height: 26,
+            padding: 0,
+            fontSize: 13,
             lineHeight: 1,
             borderRadius: 4,
-            border: 'none',
-            borderLeft: '1px solid #2a2e39',
+            border: '1px solid #2a2e39',
             cursor: 'pointer',
-            backgroundColor: settingsOpen ? '#2962ff' : 'transparent',
+            backgroundColor: settingsOpen ? '#2962ff' : 'rgba(30, 34, 45, 0.92)',
             color: settingsOpen ? '#ffffff' : '#787b86',
             display: 'flex',
             alignItems: 'center',
+            justifyContent: 'center',
           }}
         >
           ⚙
         </button>
-        {settingsOpen && (
+      </div>
+      {settingsOpen && (
+        <div
+          onClick={() => setSettingsOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.55)',
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
           <div
+            onClick={(e) => e.stopPropagation()}
             style={{
-              position: 'absolute',
-              right: 0,
-              bottom: 'calc(100% + 8px)',
-              width: 220,
-              padding: 10,
-              borderRadius: 6,
+              width: 'min(92vw, 440px)',
+              maxHeight: '85vh',
+              overflowY: 'auto',
+              backgroundColor: '#1e222d',
               border: '1px solid #2a2e39',
-              backgroundColor: 'rgba(30, 34, 45, 0.96)',
-              boxShadow: '0 4px 16px rgba(0, 0, 0, 0.45)',
-              zIndex: 25,
+              borderRadius: 8,
+              boxShadow: '0 12px 32px rgba(0, 0, 0, 0.55)',
+              padding: 16,
               display: 'flex',
               flexDirection: 'column',
-              gap: 8,
-              fontSize: 11,
+              gap: 14,
+              fontSize: 12,
               color: '#d1d4dc',
             }}
           >
-            <div style={{ fontWeight: 600, color: '#d1d4dc', borderBottom: '1px solid #2a2e39', paddingBottom: 6 }}>
-              Chart Appearance
-            </div>
-            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-              <span>Bull Candle Color</span>
-              <input
-                type="color"
-                value={chartSettings.bullColor}
-                onChange={(e) => setChartSettings((prev) => ({ ...prev, bullColor: e.target.value }))}
-                style={{ width: 24, height: 20, padding: 0, border: '1px solid #2a2e39', borderRadius: 3, backgroundColor: 'transparent', cursor: 'pointer' }}
-              />
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-              <span>Bear Candle Color</span>
-              <input
-                type="color"
-                value={chartSettings.bearColor}
-                onChange={(e) => setChartSettings((prev) => ({ ...prev, bearColor: e.target.value }))}
-                style={{ width: 24, height: 20, padding: 0, border: '1px solid #2a2e39', borderRadius: 3, backgroundColor: 'transparent', cursor: 'pointer' }}
-              />
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-              <span>Show Gridlines</span>
-              <input
-                type="checkbox"
-                checked={chartSettings.showGridlines}
-                onChange={(e) => setChartSettings((prev) => ({ ...prev, showGridlines: e.target.checked }))}
-                style={{ cursor: 'pointer' }}
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => setChartSettings(DEFAULT_CHART_SETTINGS)}
+            <div
               style={{
-                marginTop: 2,
-                padding: '4px 8px',
-                fontSize: 11,
-                fontWeight: 500,
-                borderRadius: 4,
-                border: '1px solid #2a2e39',
-                backgroundColor: '#131722',
-                color: '#d1d4dc',
-                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                borderBottom: '1px solid #2a2e39',
+                paddingBottom: 10,
               }}
             >
-              Reset to Defaults
-            </button>
+              <span style={{ fontSize: 14, fontWeight: 600, color: '#ffffff' }}>
+                Chart Settings
+              </span>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                title="Close"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#787b86',
+                  fontSize: 16,
+                  lineHeight: 1,
+                  cursor: 'pointer',
+                  padding: '2px 6px',
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 11, fontWeight: 600, color: '#787b86', textTransform: 'uppercase' }}>
+                Chart Style
+              </span>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                {(
+                  [
+                    { key: null, label: 'Default' },
+                    { key: 'heikin-ashi', label: 'Heikin-Ashi' },
+                    { key: 'baseline', label: 'Baseline' },
+                  ] as const
+                ).map(({ key, label }) => {
+                  const isActive =
+                    key === null
+                      ? activeChartType !== 'heikin-ashi' && activeChartType !== 'baseline'
+                      : activeChartType === key;
+                  return (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => setLocalChartType(key)}
+                      style={{
+                        padding: '6px 8px',
+                        fontSize: 12,
+                        fontWeight: 500,
+                        borderRadius: 4,
+                        border: '1px solid #2a2e39',
+                        cursor: 'pointer',
+                        backgroundColor: isActive ? '#2962ff' : '#131722',
+                        color: isActive ? '#ffffff' : '#d1d4dc',
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 11, fontWeight: 600, color: '#787b86', textTransform: 'uppercase' }}>
+                Overlays
+              </span>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', padding: '4px 6px', borderRadius: 4, backgroundColor: '#131722', border: '1px solid #2a2e39' }}>
+                  <span>Session High/Low</span>
+                  <input
+                    type="checkbox"
+                    checked={showSessionHL}
+                    onChange={() => setShowSessionHL((prev) => !prev)}
+                    style={{ cursor: 'pointer' }}
+                  />
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', padding: '4px 6px', borderRadius: 4, backgroundColor: '#131722', border: '1px solid #2a2e39' }}>
+                  <span>Candlestick Patterns</span>
+                  <input
+                    type="checkbox"
+                    checked={showPatterns}
+                    onChange={() => setShowPatterns((prev) => !prev)}
+                    style={{ cursor: 'pointer' }}
+                  />
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', padding: '4px 6px', borderRadius: 4, backgroundColor: '#131722', border: '1px solid #2a2e39' }}>
+                  <span>Volume Profile (VPVR)</span>
+                  <input
+                    type="checkbox"
+                    checked={showVpvr}
+                    onChange={() => setShowVpvr((prev) => !prev)}
+                    style={{ cursor: 'pointer' }}
+                  />
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', padding: '4px 6px', borderRadius: 4, backgroundColor: '#131722', border: '1px solid #2a2e39' }}>
+                  <span>Session Shading</span>
+                  <input
+                    type="checkbox"
+                    checked={showSessions}
+                    onChange={() => setShowSessions((prev) => !prev)}
+                    style={{ cursor: 'pointer' }}
+                  />
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', padding: '4px 6px', borderRadius: 4, backgroundColor: '#131722', border: '1px solid #2a2e39' }}>
+                  <span>OHLC Magnet</span>
+                  <input
+                    type="checkbox"
+                    checked={isMagnetActive}
+                    onChange={() => setMagnetEnabled((prev) => !prev)}
+                    style={{ cursor: 'pointer' }}
+                  />
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', padding: '4px 6px', borderRadius: 4, backgroundColor: '#131722', border: '1px solid #2a2e39' }}>
+                  <span>Show Gridlines</span>
+                  <input
+                    type="checkbox"
+                    checked={chartSettings.showGridlines}
+                    onChange={(e) => setChartSettings((prev) => ({ ...prev, showGridlines: e.target.checked }))}
+                    style={{ cursor: 'pointer' }}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 11, fontWeight: 600, color: '#787b86', textTransform: 'uppercase' }}>
+                Price Scale
+              </span>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                {(
+                  [
+                    { key: 'linear', label: 'Auto (Linear)' },
+                    { key: 'log', label: 'Log' },
+                    { key: 'percent', label: 'Percent (%)' },
+                  ] as const
+                ).map(({ key, label }) => {
+                  const isActive = scaleMode === key && (key !== 'linear' || yZoomFactor === 1);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        if (key === 'linear') {
+                          setScaleMode('linear');
+                          setYZoomFactor(1);
+                        } else {
+                          setScaleMode((prev) => (prev === key ? 'linear' : key));
+                        }
+                      }}
+                      style={{
+                        padding: '6px 8px',
+                        fontSize: 12,
+                        fontWeight: 500,
+                        borderRadius: 4,
+                        border: '1px solid #2a2e39',
+                        cursor: 'pointer',
+                        backgroundColor: isActive ? '#2962ff' : '#131722',
+                        color: isActive ? '#ffffff' : '#d1d4dc',
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <span style={{ fontSize: 11, fontWeight: 600, color: '#787b86', textTransform: 'uppercase' }}>
+                Appearance
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <span>Bull Color</span>
+                  <input
+                    type="color"
+                    value={chartSettings.bullColor}
+                    onChange={(e) => setChartSettings((prev) => ({ ...prev, bullColor: e.target.value }))}
+                    style={{ width: 26, height: 22, padding: 0, border: '1px solid #2a2e39', borderRadius: 3, backgroundColor: 'transparent', cursor: 'pointer' }}
+                  />
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <span>Bear Color</span>
+                  <input
+                    type="color"
+                    value={chartSettings.bearColor}
+                    onChange={(e) => setChartSettings((prev) => ({ ...prev, bearColor: e.target.value }))}
+                    style={{ width: 26, height: 22, padding: 0, border: '1px solid #2a2e39', borderRadius: 3, backgroundColor: 'transparent', cursor: 'pointer' }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setChartSettings(DEFAULT_CHART_SETTINGS)}
+                  style={{
+                    padding: '5px 10px',
+                    fontSize: 11,
+                    fontWeight: 500,
+                    borderRadius: 4,
+                    border: '1px solid #2a2e39',
+                    backgroundColor: '#131722',
+                    color: '#d1d4dc',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Reset to Defaults
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 11, fontWeight: 600, color: '#787b86', textTransform: 'uppercase' }}>
+                Navigation
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  openGoToDate();
+                }}
+                style={{
+                  padding: '7px 12px',
+                  fontSize: 12,
+                  fontWeight: 500,
+                  borderRadius: 4,
+                  border: '1px solid #2a2e39',
+                  backgroundColor: '#131722',
+                  color: '#d1d4dc',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                Go to Date (Alt+G)
+              </button>
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

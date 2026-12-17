@@ -82,10 +82,28 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
   const [candles, setCandles] = useState<Candle[]>([]);
   const [saved, setSaved] = useState(false);
   const [oscillatorMode, setOscillatorMode] = useState<OscillatorMode>('rsi');
+  const [activeOscillators, setActiveOscillators] = useState<Array<'rsi' | 'macd'>>(['rsi']);
+
+  useEffect(() => {
+    const onSetOscillator = (e: Event) => {
+      const mode = (e as CustomEvent<OscillatorMode>).detail;
+      if (mode) setOscillatorMode(mode);
+    };
+    const onSetOscillators = (e: Event) => {
+      const next = (e as CustomEvent<Array<'rsi' | 'macd'>>).detail;
+      if (Array.isArray(next)) setActiveOscillators(next);
+    };
+    window.addEventListener('chartview:set-oscillator', onSetOscillator);
+    window.addEventListener('chartview:set-oscillators', onSetOscillators);
+    return () => {
+      window.removeEventListener('chartview:set-oscillator', onSetOscillator);
+      window.removeEventListener('chartview:set-oscillators', onSetOscillators);
+    };
+  }, []);
   const [replayMode, setReplayMode] = useState(false);
   const [replayIndex, setReplayIndex] = useState(15);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [playbackSpeed, setPlaybackSpeed] = useState<'1x' | '2x' | '5x'>('1x');
+  const [playbackSpeed, setPlaybackSpeed] = useState<'1x' | '2x' | '5x' | '10x'>('1x');
   const [isMaximized, setIsMaximized] = useState(false);
   const paneRef = useRef<HTMLDivElement>(null);
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -132,7 +150,14 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
 
   useEffect(() => {
     if (!replayMode || !isPlaying) return;
-    const intervalMs = playbackSpeed === '1x' ? 600 : playbackSpeed === '2x' ? 300 : 120;
+    const intervalMs =
+      playbackSpeed === '1x'
+        ? 600
+        : playbackSpeed === '2x'
+          ? 300
+          : playbackSpeed === '5x'
+            ? 120
+            : 60;
     const timer = setInterval(() => {
       setReplayIndex((prev) => {
         if (prev >= candles.length) {
@@ -443,7 +468,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
 
           <select
             value={playbackSpeed}
-            onChange={(e) => setPlaybackSpeed(e.target.value as '1x' | '2x' | '5x')}
+            onChange={(e) => setPlaybackSpeed(e.target.value as '1x' | '2x' | '5x' | '10x')}
             aria-label="Playback speed"
             style={{
               background: 'rgba(30, 41, 59, 0.9)',
@@ -458,6 +483,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
             <option value="1x">1x</option>
             <option value="2x">2x</option>
             <option value="5x">5x</option>
+            <option value="10x">10x</option>
           </select>
 
           <input
@@ -475,6 +501,9 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
 
           <span style={{ whiteSpace: 'nowrap', color: '#94a3b8' }}>
             Bar {replayIndex} / {candles.length}
+            {candles[replayIndex - 1] && (
+              <> · {new Date(candles[replayIndex - 1].time * 1000).toLocaleString()}</>
+            )}
           </span>
 
           <button
@@ -509,6 +538,8 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           symbol={pane.symbol}
           candles={displayedCandles}
           chartType={chartType}
+          oscillatorMode={oscillatorMode}
+          activeOscillators={activeOscillators}
           activeTool={activeTool}
           drawings={drawings.filter((d) => !(d as { hidden?: boolean }).hidden)}
           indicators={indicators}

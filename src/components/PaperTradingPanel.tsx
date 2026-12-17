@@ -5,6 +5,9 @@ import type { WatchlistItem } from '../types/market';
 const PAPER_POSITIONS_STORAGE_KEY = 'chartview_paper_positions_v1';
 const PAPER_TRADES_STORAGE_KEY = 'chartview_paper_closed_trades_v1';
 const PAPER_PENDING_ORDERS_STORAGE_KEY = 'chartview_paper_pending_orders_v1';
+const PAPER_LEVERAGE_STORAGE_KEY = 'chartview_paper_leverage_v1';
+const PAPER_LEVERAGE_OPTIONS = [1, 5, 10, 20] as const;
+type LeverageOption = (typeof PAPER_LEVERAGE_OPTIONS)[number];
 const PAPER_ACCOUNT_BALANCE = 10000;
 
 type PositionSide = 'LONG' | 'SHORT';
@@ -225,6 +228,7 @@ interface ClosedTrade {
   openedAt: number;
   closedAt: number;
   closeReason: CloseReason;
+  tag?: 'Breakout' | 'Reversal' | 'Scalp' | 'News';
 }
 
 interface PaperTradingPanelProps {
@@ -249,6 +253,9 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<PanelTab>('TRADE');
+  const [journalTagFilter, setJournalTagFilter] = useState<
+    'ALL' | 'Breakout' | 'Reversal' | 'Scalp' | 'News'
+  >('ALL');
   const [testerStrategy, setTesterStrategy] = useState<StrategyPreset>('SMA_CROSSOVER');
   const [testerCapitalInput, setTesterCapitalInput] = useState('10000');
   const [testerRiskPctInput, setTesterRiskPctInput] = useState('2');
@@ -305,6 +312,18 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
     }
     return [];
   });
+  const [leverage, setLeverage] = useState<LeverageOption>(() => {
+    try {
+      const raw = localStorage.getItem(PAPER_LEVERAGE_STORAGE_KEY);
+      const parsed = raw ? Number(raw) : 1;
+      if (PAPER_LEVERAGE_OPTIONS.includes(parsed as LeverageOption)) {
+        return parsed as LeverageOption;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return 1;
+  });
 
   useEffect(() => {
     try {
@@ -329,6 +348,55 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
       // Ignore storage errors
     }
   }, [pendingOrders]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PAPER_LEVERAGE_STORAGE_KEY, String(leverage));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [leverage]);
+
+  useEffect(() => {
+    const handleQuickOrder = (event: Event) => {
+      const customEvent = event as CustomEvent<{
+        symbol?: string;
+        side?: PositionSide;
+        price?: number;
+      }>;
+      const detail = customEvent.detail;
+      if (!detail) return;
+      const { symbol, side, price } = detail;
+      if (
+        typeof symbol !== 'string' ||
+        !symbol ||
+        (side !== 'LONG' && side !== 'SHORT') ||
+        typeof price !== 'number' ||
+        !Number.isFinite(price) ||
+        price <= 0
+      ) {
+        return;
+      }
+
+      const parsedQty = Number(quantityInput);
+      const quantity = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : 1;
+
+      const newPosition: PaperPosition = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        symbol,
+        side,
+        entryPrice: price,
+        quantity,
+        openedAt: Date.now(),
+      };
+      setPositions((prev) => [newPosition, ...prev]);
+    };
+
+    window.addEventListener('chartview:quick-order', handleQuickOrder);
+    return () => {
+      window.removeEventListener('chartview:quick-order', handleQuickOrder);
+    };
+  }, [quantityInput]);
 
   const entryPriceInput =
     entryPriceOverride ?? (Number.isFinite(currentPrice) && currentPrice > 0 ? formatPrice(currentPrice) : '');
@@ -649,6 +717,44 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
     setPositions((prev) => prev.map((pos) => (pos.id === id ? reversed : pos)));
   };
 
+  const closeByPnl = (winners: boolean) => {
+    if (positions.length === 0) return;
+    const now = Date.now();
+    const tradesToClose: ClosedTrade[] = [];
+    const remaining: PaperPosition[] = [];
+
+    for (const pos of positions) {
+      const exitPrice =
+        priceBySymbol.get(pos.symbol) ??
+        (pos.symbol === activeSymbol && currentPrice > 0 ? currentPrice : pos.entryPrice);
+      const realizedPnl =
+        pos.side === 'LONG'
+          ? (exitPrice - pos.entryPrice) * pos.quantity
+          : (pos.entryPrice - exitPrice) * pos.quantity;
+      const matches = winners ? realizedPnl > 0 : realizedPnl < 0;
+      if (matches) {
+        tradesToClose.push({
+          id: pos.id,
+          symbol: pos.symbol,
+          side: pos.side,
+          entryPrice: pos.entryPrice,
+          exitPrice,
+          quantity: pos.quantity,
+          realizedPnl,
+          openedAt: pos.openedAt,
+          closedAt: now,
+          closeReason: 'MANUAL',
+        });
+      } else {
+        remaining.push(pos);
+      }
+    }
+
+    if (tradesToClose.length === 0) return;
+    setClosedTrades((prev) => [...prev, ...tradesToClose]);
+    setPositions(remaining);
+  };
+
   const flattenAllPositions = () => {
     if (positions.length === 0) return;
     const now = Date.now();
@@ -872,6 +978,9 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
         totalRealizedPnl: 0,
         maxDrawdown: 0,
         maxDrawdownPct: 0,
+        bestTrade: null as number | null,
+        worstTrade: null as number | null,
+        currentStreak: null as { type: 'W' | 'L'; count: number } | null,
         equityPoints: [PAPER_ACCOUNT_BALANCE],
       };
     }
@@ -880,6 +989,8 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
     let grossProfit = 0;
     let grossLoss = 0;
     let totalRealizedPnl = 0;
+    let bestTrade = -Infinity;
+    let worstTrade = Infinity;
     let equity = PAPER_ACCOUNT_BALANCE;
     let peak = PAPER_ACCOUNT_BALANCE;
     let maxDrawdown = 0;
@@ -888,6 +999,8 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
 
     for (const trade of closedTrades) {
       totalRealizedPnl += trade.realizedPnl;
+      if (trade.realizedPnl > bestTrade) bestTrade = trade.realizedPnl;
+      if (trade.realizedPnl < worstTrade) worstTrade = trade.realizedPnl;
       if (trade.realizedPnl > 0) {
         wins += 1;
         grossProfit += trade.realizedPnl;
@@ -907,6 +1020,20 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
       }
     }
 
+    let currentStreak: { type: 'W' | 'L'; count: number } | null = null;
+    for (let i = closedTrades.length - 1; i >= 0; i -= 1) {
+      const pnl = closedTrades[i].realizedPnl;
+      if (pnl === 0) break;
+      const type = pnl > 0 ? 'W' : 'L';
+      if (!currentStreak) {
+        currentStreak = { type, count: 1 };
+      } else if (currentStreak.type === type) {
+        currentStreak.count += 1;
+      } else {
+        break;
+      }
+    }
+
     const winRate = (wins / totalTrades) * 100;
     const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : 0;
 
@@ -917,6 +1044,9 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
       totalRealizedPnl,
       maxDrawdown,
       maxDrawdownPct,
+      bestTrade,
+      worstTrade,
+      currentStreak,
       equityPoints,
     };
   }, [closedTrades]);
@@ -931,6 +1061,16 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
       return sum + pnl;
     }, 0);
   }, [positions, priceBySymbol]);
+
+  const totalNotional = useMemo(() => {
+    return positions.reduce((sum, pos) => {
+      const livePrice = priceBySymbol.get(pos.symbol) ?? pos.entryPrice;
+      return sum + livePrice * pos.quantity;
+    }, 0);
+  }, [positions, priceBySymbol]);
+
+  const buyingPower = PAPER_ACCOUNT_BALANCE * leverage;
+  const marginUsed = totalNotional / leverage;
 
   const totalColor = totalUnrealizedPnl >= 0 ? '#26a69a' : '#ef5350';
 
@@ -1063,6 +1203,7 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
+                gap: 6,
                 fontSize: 11,
                 color: '#787b86',
               }}
@@ -1070,8 +1211,75 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
               <span>
                 Ticket: <strong style={{ color: '#d1d4dc' }}>{activeSymbol}</strong>
               </span>
-              <span style={{ fontVariantNumeric: 'tabular-nums', color: '#d1d4dc' }}>
-                {currentPrice > 0 ? `@ ${formatPrice(currentPrice)}` : 'No price'}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div
+                  role="group"
+                  aria-label="Leverage"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 2,
+                    backgroundColor: '#181c27',
+                    border: '1px solid #2a2e39',
+                    borderRadius: 4,
+                    padding: 1,
+                  }}
+                >
+                  {PAPER_LEVERAGE_OPTIONS.map((opt) => {
+                    const isSelected = leverage === opt;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setLeverage(opt)}
+                        aria-pressed={isSelected}
+                        style={{
+                          padding: '1px 4px',
+                          borderRadius: 3,
+                          border: 'none',
+                          backgroundColor: isSelected ? '#2962ff' : 'transparent',
+                          color: isSelected ? '#ffffff' : '#787b86',
+                          fontSize: 10,
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {opt}x
+                      </button>
+                    );
+                  })}
+                </div>
+                <span style={{ fontVariantNumeric: 'tabular-nums', color: '#d1d4dc' }}>
+                  {currentPrice > 0 ? `@ ${formatPrice(currentPrice)}` : 'No price'}
+                </span>
+              </div>
+            </div>
+
+            {/* Account Summary Strip */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '4px 8px',
+                backgroundColor: '#181c27',
+                border: '1px solid #2a2e39',
+                borderRadius: 4,
+                fontSize: 10,
+                color: '#787b86',
+              }}
+            >
+              <span>
+                Buying Power:{' '}
+                <strong style={{ color: '#d1d4dc', fontVariantNumeric: 'tabular-nums' }}>
+                  ${buyingPower.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </strong>
+              </span>
+              <span>
+                Margin Used:{' '}
+                <strong style={{ color: '#d1d4dc', fontVariantNumeric: 'tabular-nums' }}>
+                  ${marginUsed.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </strong>
               </span>
             </div>
 
@@ -1765,7 +1973,49 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
             >
               <span>Open Positions ({positions.length})</span>
               {positions.length > 0 && (
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <button
+                    type="button"
+                    onClick={() => closeByPnl(true)}
+                    title="Close all profitable positions at market"
+                    aria-label="Close winning positions"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      background: 'rgba(38, 166, 154, 0.14)',
+                      border: '1px solid rgba(38, 166, 154, 0.35)',
+                      borderRadius: 3,
+                      color: '#26a69a',
+                      cursor: 'pointer',
+                      fontSize: 10,
+                      fontWeight: 600,
+                      padding: '1px 6px',
+                    }}
+                  >
+                    <span>Close +</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => closeByPnl(false)}
+                    title="Close all losing positions at market"
+                    aria-label="Close losing positions"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      background: 'rgba(239, 83, 80, 0.14)',
+                      border: '1px solid rgba(239, 83, 80, 0.35)',
+                      borderRadius: 3,
+                      color: '#ef5350',
+                      cursor: 'pointer',
+                      fontSize: 10,
+                      fontWeight: 600,
+                      padding: '1px 6px',
+                    }}
+                  >
+                    <span>Close -</span>
+                  </button>
                   <button
                     type="button"
                     onClick={flattenAllPositions}
@@ -2384,6 +2634,83 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
                     -${analytics.maxDrawdown.toFixed(2)} ({analytics.maxDrawdownPct.toFixed(1)}%)
                   </div>
                 </div>
+
+                <div
+                  style={{
+                    backgroundColor: '#181c27',
+                    border: '1px solid #2a2e39',
+                    borderRadius: 4,
+                    padding: '6px 8px',
+                  }}
+                >
+                  <div style={{ fontSize: 10, color: '#787b86' }}>Best Trade</div>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color:
+                        analytics.bestTrade === null
+                          ? '#d1d4dc'
+                          : analytics.bestTrade >= 0
+                            ? '#26a69a'
+                            : '#ef5350',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {analytics.bestTrade !== null ? formatSignedCurrency(analytics.bestTrade) : '--'}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    backgroundColor: '#181c27',
+                    border: '1px solid #2a2e39',
+                    borderRadius: 4,
+                    padding: '6px 8px',
+                  }}
+                >
+                  <div style={{ fontSize: 10, color: '#787b86' }}>Worst Trade</div>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color:
+                        analytics.worstTrade === null
+                          ? '#d1d4dc'
+                          : analytics.worstTrade >= 0
+                            ? '#26a69a'
+                            : '#ef5350',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {analytics.worstTrade !== null ? formatSignedCurrency(analytics.worstTrade) : '--'}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    backgroundColor: '#181c27',
+                    border: '1px solid #2a2e39',
+                    borderRadius: 4,
+                    padding: '6px 8px',
+                  }}
+                >
+                  <div style={{ fontSize: 10, color: '#787b86' }}>Current Streak</div>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: !analytics.currentStreak
+                        ? '#d1d4dc'
+                        : analytics.currentStreak.type === 'W'
+                          ? '#26a69a'
+                          : '#ef5350',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {analytics.currentStreak ? `${analytics.currentStreak.count}${analytics.currentStreak.type}` : '--'}
+                  </div>
+                </div>
               </div>
 
               {/* Equity Curve SVG */}
@@ -2453,6 +2780,142 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
                   );
                 })()}
               </div>
+
+              {closedTrades.length > 0 && (() => {
+                const filterTags: Array<'ALL' | 'Breakout' | 'Reversal' | 'Scalp' | 'News'> = [
+                  'ALL',
+                  'Breakout',
+                  'Reversal',
+                  'Scalp',
+                  'News',
+                ];
+                const filteredClosedTrades = [...closedTrades]
+                  .reverse()
+                  .filter((trade) => journalTagFilter === 'ALL' || trade.tag === journalTagFilter);
+
+                return (
+                  <div
+                    style={{
+                      border: '1px solid #2a2e39',
+                      borderRadius: 4,
+                      backgroundColor: '#181c27',
+                      padding: '6px 8px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                      maxHeight: 200,
+                      overflowY: 'auto',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        flexWrap: 'wrap',
+                        paddingBottom: 4,
+                        borderBottom: '1px solid rgba(42, 46, 57, 0.6)',
+                      }}
+                    >
+                      {filterTags.map((tag) => {
+                        const isActive = journalTagFilter === tag;
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => setJournalTagFilter(tag)}
+                            style={{
+                              padding: '2px 7px',
+                              borderRadius: 999,
+                              border: `1px solid ${isActive ? '#2962ff' : '#2a2e39'}`,
+                              backgroundColor: isActive ? 'rgba(41, 98, 255, 0.2)' : '#131722',
+                              color: isActive ? '#d1d4dc' : '#787b86',
+                              fontSize: 10,
+                              fontWeight: isActive ? 600 : 400,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {tag === 'ALL' ? 'All' : tag}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {filteredClosedTrades.length === 0 ? (
+                      <div style={{ fontSize: 10, color: '#787b86', padding: '6px 0', textAlign: 'center' }}>
+                        No closed trades tagged &ldquo;{journalTagFilter}&rdquo;.
+                      </div>
+                    ) : (
+                      filteredClosedTrades.map((trade) => {
+                    const isPositive = trade.realizedPnl >= 0;
+                    const tagOptions: Array<'Breakout' | 'Reversal' | 'Scalp' | 'News'> = [
+                      'Breakout',
+                      'Reversal',
+                      'Scalp',
+                      'News',
+                    ];
+                    return (
+                      <div
+                        key={trade.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                          padding: '4px 0',
+                          borderBottom: '1px solid rgba(42, 46, 57, 0.5)',
+                          fontSize: 10,
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                          <span style={{ color: '#d1d4dc', fontWeight: 600 }}>{trade.symbol}</span>
+                          <span
+                            style={{
+                              color: trade.side === 'LONG' ? '#26a69a' : '#ef5350',
+                              fontWeight: 600,
+                            }}
+                          >
+                            {trade.side}
+                          </span>
+                          <span style={{ color: isPositive ? '#26a69a' : '#ef5350', fontWeight: 600 }}>
+                            {formatSignedCurrency(trade.realizedPnl)}
+                          </span>
+                        </div>
+                        <select
+                          aria-label={`Tag for ${trade.symbol} trade`}
+                          value={trade.tag ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value as '' | 'Breakout' | 'Reversal' | 'Scalp' | 'News';
+                            const nextTag = val === '' ? undefined : val;
+                            setClosedTrades((prev) =>
+                              prev.map((t) => (t.id === trade.id ? { ...t, tag: nextTag } : t)),
+                            );
+                          }}
+                          style={{
+                            backgroundColor: trade.tag ? 'rgba(41, 98, 255, 0.16)' : '#131722',
+                            color: trade.tag ? '#d1d4dc' : '#787b86',
+                            border: `1px solid ${trade.tag ? '#2962ff' : '#2a2e39'}`,
+                            borderRadius: 999,
+                            padding: '2px 6px',
+                            fontSize: 10,
+                            cursor: 'pointer',
+                            outline: 'none',
+                          }}
+                        >
+                          <option value="">+ Tag</option>
+                          {tagOptions.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      );
+                      })
+                    )}
+                  </div>
+                );
+              })()}
 
               {optimizationResults.length > 0 && (
                 <div
@@ -2849,6 +3312,142 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
                   );
                 })()}
               </div>
+
+              {closedTrades.length > 0 && (() => {
+                const filterTags: Array<'ALL' | 'Breakout' | 'Reversal' | 'Scalp' | 'News'> = [
+                  'ALL',
+                  'Breakout',
+                  'Reversal',
+                  'Scalp',
+                  'News',
+                ];
+                const filteredClosedTrades = [...closedTrades]
+                  .reverse()
+                  .filter((trade) => journalTagFilter === 'ALL' || trade.tag === journalTagFilter);
+
+                return (
+                  <div
+                    style={{
+                      border: '1px solid #2a2e39',
+                      borderRadius: 4,
+                      backgroundColor: '#181c27',
+                      padding: '6px 8px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                      maxHeight: 200,
+                      overflowY: 'auto',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        flexWrap: 'wrap',
+                        paddingBottom: 4,
+                        borderBottom: '1px solid rgba(42, 46, 57, 0.6)',
+                      }}
+                    >
+                      {filterTags.map((tag) => {
+                        const isActive = journalTagFilter === tag;
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => setJournalTagFilter(tag)}
+                            style={{
+                              padding: '2px 7px',
+                              borderRadius: 999,
+                              border: `1px solid ${isActive ? '#2962ff' : '#2a2e39'}`,
+                              backgroundColor: isActive ? 'rgba(41, 98, 255, 0.2)' : '#131722',
+                              color: isActive ? '#d1d4dc' : '#787b86',
+                              fontSize: 10,
+                              fontWeight: isActive ? 600 : 400,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {tag === 'ALL' ? 'All' : tag}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {filteredClosedTrades.length === 0 ? (
+                      <div style={{ fontSize: 10, color: '#787b86', padding: '6px 0', textAlign: 'center' }}>
+                        No closed trades tagged &ldquo;{journalTagFilter}&rdquo;.
+                      </div>
+                    ) : (
+                      filteredClosedTrades.map((trade) => {
+                    const isPositive = trade.realizedPnl >= 0;
+                    const tagOptions: Array<'Breakout' | 'Reversal' | 'Scalp' | 'News'> = [
+                      'Breakout',
+                      'Reversal',
+                      'Scalp',
+                      'News',
+                    ];
+                    return (
+                      <div
+                        key={trade.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                          padding: '4px 0',
+                          borderBottom: '1px solid rgba(42, 46, 57, 0.5)',
+                          fontSize: 10,
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                          <span style={{ color: '#d1d4dc', fontWeight: 600 }}>{trade.symbol}</span>
+                          <span
+                            style={{
+                              color: trade.side === 'LONG' ? '#26a69a' : '#ef5350',
+                              fontWeight: 600,
+                            }}
+                          >
+                            {trade.side}
+                          </span>
+                          <span style={{ color: isPositive ? '#26a69a' : '#ef5350', fontWeight: 600 }}>
+                            {formatSignedCurrency(trade.realizedPnl)}
+                          </span>
+                        </div>
+                        <select
+                          aria-label={`Tag for ${trade.symbol} trade`}
+                          value={trade.tag ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value as '' | 'Breakout' | 'Reversal' | 'Scalp' | 'News';
+                            const nextTag = val === '' ? undefined : val;
+                            setClosedTrades((prev) =>
+                              prev.map((t) => (t.id === trade.id ? { ...t, tag: nextTag } : t)),
+                            );
+                          }}
+                          style={{
+                            backgroundColor: trade.tag ? 'rgba(41, 98, 255, 0.16)' : '#131722',
+                            color: trade.tag ? '#d1d4dc' : '#787b86',
+                            border: `1px solid ${trade.tag ? '#2962ff' : '#2a2e39'}`,
+                            borderRadius: 999,
+                            padding: '2px 6px',
+                            fontSize: 10,
+                            cursor: 'pointer',
+                            outline: 'none',
+                          }}
+                        >
+                          <option value="">+ Tag</option>
+                          {tagOptions.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      );
+                      })
+                    )}
+                  </div>
+                );
+              })()}
 
               {optimizationResults.length > 0 && (
                 <div
