@@ -1,16 +1,20 @@
 import { lazy, Suspense } from 'react';
-import App from '../App.tsx';
+import V2App from './V2App.tsx';
 
-const V2 = lazy(() => import('../features/chart/V2Entry.tsx'));
+const LegacyApp = lazy(() => import('../App.tsx'));
 
+/**
+ * Root entry: renders the production V2 application by default.
+ * Append `?legacy=1` to access the legacy v1 workspace for side-by-side comparison.
+ */
 export function RootEntry() {
-  const useV2 = new URLSearchParams(window.location.search).get('v2') === '1';
-  if (useV2) {
+  const useLegacy = new URLSearchParams(window.location.search).get('legacy') === '1';
+  if (useLegacy) {
     return (
       <Suspense fallback={null}>
-        <V2 />
+        <LegacyApp />
       </Suspense>
     );
   }
-  return <App />;
+  return <V2App />;
 }

@@ -26,13 +26,19 @@ export class DrawingsController {
   private readonly listeners = new Set<(s: DrawingState) => void>();
 
   private readonly adapter: ChartAdapter;
+  private readonly readOnly: boolean;
 
-  constructor(adapter: ChartAdapter, symbol: string, drawings: Drawing[] = []) {
+  constructor(adapter: ChartAdapter, symbol: string, drawings: Drawing[] = [], readOnly = false) {
     this.adapter = adapter;
+    this.readOnly = readOnly;
     this.state = createDrawingState(symbol, drawings);
     this.primitive = new DrawingsPrimitive(adapter);
     this.detach = adapter.attachPrimitive(this.primitive);
-    this.bind();
+    if (!this.readOnly) {
+      this.bind();
+    } else {
+      this.cleanups.push(this.adapter.onViewportChange(() => this.render()));
+    }
     this.render();
   }
 
@@ -42,7 +48,56 @@ export class DrawingsController {
   }
 
   arm(tool: DrawingKind, sticky = false): void {
+    if (this.readOnly) return;
     this.dispatch({ type: 'arm', tool, sticky });
+  }
+
+  cancelTool(): void {
+    this.dispatch({ type: 'key', key: 'Escape' });
+  }
+
+  setMagnet(mode: MagnetMode): void {
+    this.magnet = mode;
+  }
+
+  select(id: string | null): void {
+    if (this.readOnly) return;
+    if (id && !this.state.drawings.some((d) => d.id === id)) return;
+    this.state = {
+      ...this.state,
+      mode: id ? { type: 'selected', id, hover: null } : { type: 'idle' },
+    };
+    this.render();
+    this.listeners.forEach((l) => l(this.state));
+  }
+
+  deleteById(id: string): void {
+    if (this.readOnly) return;
+    const target = this.state.drawings.find((d) => d.id === id);
+    if (!target || target.locked) return;
+    const nextDrawings = this.state.drawings.filter((d) => d.id !== id);
+    this.state = {
+      ...this.state,
+      drawings: nextDrawings,
+      past: [...this.state.past, this.state.drawings].slice(-200),
+      future: [],
+      mode: this.selectedId() === id ? { type: 'idle' } : this.state.mode,
+    };
+    this.render();
+    this.listeners.forEach((l) => l(this.state));
+  }
+
+  clearAll(): void {
+    if (this.readOnly || this.state.drawings.length === 0) return;
+    this.state = {
+      ...this.state,
+      drawings: [],
+      past: [...this.state.past, this.state.drawings].slice(-200),
+      future: [],
+      mode: { type: 'idle' },
+    };
+    this.render();
+    this.listeners.forEach((l) => l(this.state));
   }
 
   load(symbol: string, drawings: Drawing[]): void {

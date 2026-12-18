@@ -3,14 +3,12 @@ import { ChartPane } from './ChartPane';
 import type { ChartAdapter } from '../../engine/ChartAdapter';
 import { DrawingsController } from '../drawings/DrawingsController';
 import { DRAWING_KINDS, type DrawingKind } from '../../domain/drawings';
-import type { Timeframe } from '../../types/market';
-
-const TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1H', '4H', '1D'];
+import { TIMEFRAMES, type Timeframe } from '../../data/timeframes';
 
 /** Dev entry for `?v2=1`: chart pane + minimal drawing toolbar. */
 export default function V2Entry() {
-  const [symbol, setSymbol] = useState('BTCUSD');
-  const [tf, setTf] = useState<Timeframe>('1H');
+  const [symbol, setSymbol] = useState('BTC-USD');
+  const [tf, setTf] = useState<Timeframe>('1h');
   const [adapter, setAdapter] = useState<ChartAdapter | null>(null);
   const ctlRef = useRef<DrawingsController | null>(null);
 
