@@ -32,19 +32,30 @@ function getDb(): Firestore {
 function createFirestoreAlertStore(db: Firestore): AlertStore {
   return {
     async listActiveRules(): Promise<ServerAlertRule[]> {
-      const snap = await db.collectionGroup('alerts').where('active', '==', true).get()
+      const userRefs = await db.collection('users').listDocuments()
       const rules: ServerAlertRule[] = []
-      for (const doc of snap.docs) {
-        const raw: unknown = doc.data()
-        const candidate =
-          typeof raw === 'object' && raw !== null && 'data' in raw
-            ? (raw as { data: unknown }).data
-            : raw
-        const parsed = ServerAlertRuleSchema.safeParse(candidate)
-        if (parsed.success) {
-          rules.push(parsed.data)
-        } else {
-          logger.warn('evaluateAlerts_invalid_rule', { path: doc.ref.path })
+      const snaps = await Promise.all(
+        userRefs.map((userRef) => userRef.collection('meta').doc('alerts').get()),
+      )
+      for (const snap of snaps) {
+        if (!snap.exists) continue
+        const raw: unknown = snap.data()
+        const userId = snap.ref.parent.parent?.id
+        const list =
+          typeof raw === 'object' && raw !== null && 'data' in raw && Array.isArray((raw as { data: unknown }).data)
+            ? ((raw as { data: unknown[] }).data)
+            : []
+        for (const item of list) {
+          const candidate =
+            typeof item === 'object' && item !== null && !('userId' in item) && userId
+              ? { ...(item as Record<string, unknown>), userId }
+              : item
+          const parsed = ServerAlertRuleSchema.safeParse(candidate)
+          if (parsed.success) {
+            if (parsed.data.active) rules.push(parsed.data)
+          } else {
+            logger.warn('evaluateAlerts_invalid_rule', { path: snap.ref.path })
+          }
         }
       }
       return rules
@@ -62,12 +73,25 @@ function createFirestoreAlertStore(db: Firestore): AlertStore {
     },
 
     async saveRule(rule: ServerAlertRule): Promise<void> {
-      await db
-        .collection('users')
-        .doc(rule.userId)
-        .collection('alerts')
-        .doc(rule.id)
-        .set(rule, { merge: true })
+      const ref = db.collection('users').doc(rule.userId).collection('meta').doc('alerts')
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref)
+        const raw: unknown = snap.exists ? snap.data() : null
+        const version =
+          typeof raw === 'object' && raw !== null && typeof (raw as { version?: unknown }).version === 'number'
+            ? (raw as { version: number }).version
+            : 2
+        const existing =
+          typeof raw === 'object' && raw !== null && Array.isArray((raw as { data?: unknown }).data)
+            ? ((raw as { data: unknown[] }).data)
+            : []
+        const updated = existing.some((item) => typeof item === 'object' && item !== null && (item as { id?: unknown }).id === rule.id)
+          ? existing.map((item) =>
+              typeof item === 'object' && item !== null && (item as { id?: unknown }).id === rule.id ? rule : item,
+            )
+          : [...existing, rule]
+        tx.set(ref, { version, updatedAt: Date.now(), data: updated })
+      })
     },
   }
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_SOUND_CONFIG } from '../domain/alerts/types.ts';
 import { LocalStorageRepository, createMemoryStorage } from './localRepo.ts';
 import {
   LEGACY_V1_KEYS,
@@ -62,14 +63,15 @@ describe('storage schemas', () => {
     const alert: AlertRule = {
       id: 'a-1',
       symbol: 'BTC-USD',
-      condition: 'above',
-      price: 50000,
+      condition: { kind: 'price_above', price: 50000 },
       frequency: 'once',
+      cooldownSec: 60,
       active: true,
-      triggered: false,
-      actions: [{ type: 'notify', channels: ['in-app'] }],
+      armed: false,
+      actions: [{ type: 'notify', channels: ['in_app'], sound: { ...DEFAULT_SOUND_CONFIG } }],
+      lastTriggeredAt: null,
+      triggerCount: 0,
       createdAt: 1000,
-      updatedAt: 1000,
     };
     expect(AlertListSchema.safeParse([alert]).success).toBe(true);
 
@@ -217,6 +219,22 @@ describe('LocalStorageRepository roundtrips', () => {
     const settings = { ...DEFAULT_CHART_SETTINGS, showVolume: false };
     await repo.saveSettings(settings);
     expect((await repo.getSettings()).showVolume).toBe(false);
+
+    const savedAlert: AlertRule = {
+      id: 'a-rt',
+      symbol: 'BTC-USD',
+      condition: { kind: 'price_above', price: 90000 },
+      frequency: 'once',
+      cooldownSec: 60,
+      active: true,
+      armed: false,
+      actions: [{ type: 'notify', channels: ['in_app'], sound: { ...DEFAULT_SOUND_CONFIG } }],
+      lastTriggeredAt: null,
+      triggerCount: 0,
+      createdAt: 500,
+    };
+    await repo.saveAlerts([savedAlert]);
+    expect(await repo.getAlerts()).toEqual([savedAlert]);
 
     const exported = await repo.exportAll();
     expect(exported.version).toBe(STORAGE_VERSION);

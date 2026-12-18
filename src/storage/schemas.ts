@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+  AlertActionSchema,
+  AlertRuleSchema,
+  AlertSoundConfigSchema,
+} from '../domain/alerts/types.ts';
+import type { AlertAction, AlertRule, AlertSoundConfig } from '../domain/alerts/types.ts';
 import { DrawingListSchema, DrawingSchema } from '../domain/drawings/types.ts';
 import type { Drawing } from '../domain/drawings/types.ts';
 
@@ -58,39 +64,8 @@ export const LayoutsDataSchema = z.object({
 });
 export type LayoutsData = z.infer<typeof LayoutsDataSchema>;
 
-export const AlertSoundSchema = z.object({
-  soundId: z.string().min(1),
-  repeat: z.enum(['once', 'repeat-until-dismissed', 'count']),
-  repeatCount: z.number().int().min(1).max(50).optional(),
-  intervalSec: z.number().int().min(5).max(3600).optional(),
-  volume: z.number().min(0).max(1),
-});
-export type AlertSound = z.infer<typeof AlertSoundSchema>;
-
-export const AlertActionSchema = z.discriminatedUnion('type', [
-  z.object({
-    type: z.literal('notify'),
-    channels: z.array(z.enum(['in-app', 'push', 'email'])).min(1),
-    sound: AlertSoundSchema.optional(),
-  }),
-]);
-export type AlertAction = z.infer<typeof AlertActionSchema>;
-
-export const AlertRuleSchema = z.object({
-  id: z.string().min(1),
-  symbol: z.string().min(1),
-  condition: z.enum(['above', 'below', 'crossing', 'crossing_up', 'crossing_down']),
-  price: z.number().finite(),
-  drawingId: z.string().min(1).optional(),
-  frequency: z.enum(['once', 'every_time']),
-  active: z.boolean(),
-  triggered: z.boolean(),
-  message: z.string().max(500).optional(),
-  actions: z.array(AlertActionSchema),
-  createdAt: z.number().finite(),
-  updatedAt: z.number().finite(),
-});
-export type AlertRule = z.infer<typeof AlertRuleSchema>;
+export { AlertActionSchema, AlertRuleSchema, AlertSoundConfigSchema };
+export type { AlertAction, AlertRule, AlertSoundConfig };
 export const AlertListSchema = z.array(AlertRuleSchema);
 
 export const SavedScriptSchema = z.object({

@@ -1,3 +1,4 @@
+import { DEFAULT_SOUND_CONFIG } from '../domain/alerts/types.ts';
 import { DEFAULT_STYLE, DRAWING_KINDS, DrawingSchema } from '../domain/drawings/types.ts';
 import type { Drawing, DrawingKind } from '../domain/drawings/types.ts';
 import type { StorageLike } from './repository.ts';
@@ -148,19 +149,20 @@ export function migrateLegacyAlerts(raw: unknown, now = Date.now()): AlertRule[]
     if (!isRecord(item)) return;
     if (typeof item.symbol !== 'string' || !item.symbol) return;
     if (typeof item.price !== 'number' || !Number.isFinite(item.price)) return;
-    const condition = item.condition === 'below' ? 'below' : 'above';
+    const conditionKind = item.condition === 'below' ? 'price_below' : 'price_above';
     const triggered = Boolean(item.triggered);
     out.push({
       id: typeof item.id === 'string' && item.id ? item.id : `mig-alert-${index}`,
       symbol: item.symbol,
-      condition,
-      price: item.price,
+      condition: { kind: conditionKind, price: item.price },
       frequency: 'once',
+      cooldownSec: 60,
       active: !triggered,
-      triggered,
-      actions: [{ type: 'notify', channels: ['in-app'] }],
+      armed: false,
+      actions: [{ type: 'notify', channels: ['in_app'], sound: { ...DEFAULT_SOUND_CONFIG } }],
+      lastTriggeredAt: triggered ? now : null,
+      triggerCount: triggered ? 1 : 0,
       createdAt: now,
-      updatedAt: now,
     });
   });
   return out;
