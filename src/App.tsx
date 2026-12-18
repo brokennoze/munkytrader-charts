@@ -908,7 +908,7 @@ export function App() {
     <div className="tv-shell">
       <header className="tv-topbar" style={{ overflowX: 'auto', scrollbarWidth: 'none' }}>
         <div className="tv-topbar-left">
-          <span className="tv-brand">ChartView</span>
+          <span className="tv-brand">MunkyCharts</span>
           <span className="tv-divider" />
           <div style={{ position: 'relative' }}>
             <button
