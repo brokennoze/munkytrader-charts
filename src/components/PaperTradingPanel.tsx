@@ -246,7 +246,7 @@ const formatSignedCurrency = (value: number): string => {
   return `${value >= 0 ? '+' : '-'}$${formatted}`;
 };
 
-export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
+export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = React.memo(({
   activeSymbol,
   currentPrice,
   items,
@@ -256,6 +256,7 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
   const [journalTagFilter, setJournalTagFilter] = useState<
     'ALL' | 'Breakout' | 'Reversal' | 'Scalp' | 'News'
   >('ALL');
+  const [journalSearch, setJournalSearch] = useState('');
   const [testerStrategy, setTesterStrategy] = useState<StrategyPreset>('SMA_CROSSOVER');
   const [testerCapitalInput, setTesterCapitalInput] = useState('10000');
   const [testerRiskPctInput, setTesterRiskPctInput] = useState('2');
@@ -1071,6 +1072,8 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
 
   const buyingPower = PAPER_ACCOUNT_BALANCE * leverage;
   const marginUsed = totalNotional / leverage;
+  const accountEquity = PAPER_ACCOUNT_BALANCE + analytics.totalRealizedPnl + totalUnrealizedPnl;
+  const equityColor = accountEquity >= PAPER_ACCOUNT_BALANCE ? '#26a69a' : '#ef5350';
 
   const totalColor = totalUnrealizedPnl >= 0 ? '#26a69a' : '#ef5350';
 
@@ -1161,7 +1164,10 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
               [
                 { id: 'TRADE', label: 'Trade' },
                 { id: 'DOM', label: 'DOM' },
-                { id: 'ANALYTICS', label: 'Analytics' },
+                {
+                  id: 'ANALYTICS',
+                  label: closedTrades.length > 0 ? `Analytics (${closedTrades.length})` : 'Analytics',
+                },
                 { id: 'TESTER', label: 'Tester' },
               ] as const
             ).map((tab) => {
@@ -1269,6 +1275,12 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
                 color: '#787b86',
               }}
             >
+              <span>
+                Equity:{' '}
+                <strong style={{ color: equityColor, fontVariantNumeric: 'tabular-nums' }}>
+                  ${accountEquity.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </strong>
+              </span>
               <span>
                 Buying Power:{' '}
                 <strong style={{ color: '#d1d4dc', fontVariantNumeric: 'tabular-nums' }}>
@@ -2789,9 +2801,14 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
                   'Scalp',
                   'News',
                 ];
+                const normalizedSearch = journalSearch.trim().toLowerCase();
                 const filteredClosedTrades = [...closedTrades]
                   .reverse()
-                  .filter((trade) => journalTagFilter === 'ALL' || trade.tag === journalTagFilter);
+                  .filter(
+                    (trade) =>
+                      (journalTagFilter === 'ALL' || trade.tag === journalTagFilter) &&
+                      (!normalizedSearch || trade.symbol.toLowerCase().includes(normalizedSearch)),
+                  );
 
                 return (
                   <div
@@ -2839,10 +2856,30 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
                           </button>
                         );
                       })}
+                      <input
+                        type="text"
+                        value={journalSearch}
+                        onChange={(e) => setJournalSearch(e.target.value)}
+                        placeholder="Filter symbol..."
+                        aria-label="Filter closed trades by symbol"
+                        style={{
+                          marginLeft: 'auto',
+                          width: 110,
+                          padding: '2px 6px',
+                          borderRadius: 4,
+                          border: '1px solid #2a2e39',
+                          backgroundColor: '#131722',
+                          color: '#d1d4dc',
+                          fontSize: 10,
+                          outline: 'none',
+                        }}
+                      />
                     </div>
                     {filteredClosedTrades.length === 0 ? (
                       <div style={{ fontSize: 10, color: '#787b86', padding: '6px 0', textAlign: 'center' }}>
-                        No closed trades tagged &ldquo;{journalTagFilter}&rdquo;.
+                        {normalizedSearch
+                          ? `No closed trades matching "${journalSearch.trim()}".`
+                          : `No closed trades tagged "${journalTagFilter}".`}
                       </div>
                     ) : (
                       filteredClosedTrades.map((trade) => {
@@ -3321,9 +3358,14 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
                   'Scalp',
                   'News',
                 ];
+                const normalizedSearch = journalSearch.trim().toLowerCase();
                 const filteredClosedTrades = [...closedTrades]
                   .reverse()
-                  .filter((trade) => journalTagFilter === 'ALL' || trade.tag === journalTagFilter);
+                  .filter(
+                    (trade) =>
+                      (journalTagFilter === 'ALL' || trade.tag === journalTagFilter) &&
+                      (!normalizedSearch || trade.symbol.toLowerCase().includes(normalizedSearch)),
+                  );
 
                 return (
                   <div
@@ -3371,10 +3413,30 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
                           </button>
                         );
                       })}
+                      <input
+                        type="text"
+                        value={journalSearch}
+                        onChange={(e) => setJournalSearch(e.target.value)}
+                        placeholder="Filter symbol..."
+                        aria-label="Filter closed trades by symbol"
+                        style={{
+                          marginLeft: 'auto',
+                          width: 110,
+                          padding: '2px 6px',
+                          borderRadius: 4,
+                          border: '1px solid #2a2e39',
+                          backgroundColor: '#131722',
+                          color: '#d1d4dc',
+                          fontSize: 10,
+                          outline: 'none',
+                        }}
+                      />
                     </div>
                     {filteredClosedTrades.length === 0 ? (
                       <div style={{ fontSize: 10, color: '#787b86', padding: '6px 0', textAlign: 'center' }}>
-                        No closed trades tagged &ldquo;{journalTagFilter}&rdquo;.
+                        {normalizedSearch
+                          ? `No closed trades matching "${journalSearch.trim()}".`
+                          : `No closed trades tagged "${journalTagFilter}".`}
                       </div>
                     ) : (
                       filteredClosedTrades.map((trade) => {
@@ -3553,4 +3615,4 @@ export const PaperTradingPanel: React.FC<PaperTradingPanelProps> = ({
       )}
     </div>
   );
-};
+});

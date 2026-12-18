@@ -12,6 +12,7 @@ export interface IndicatorConfig {
   lineStyle?: 'solid' | 'dashed' | 'dotted';
   opacity?: number;
   offset?: number;
+  customName?: boolean;
 }
 
 export function getSourceSeries(

@@ -31,6 +31,9 @@ export interface DrawingObject {
   fontSize?: number;
   label?: string;
   alertOnTouch?: boolean;
+  alertCondition?: 'crossing' | 'crossing_up' | 'crossing_down' | 'entering' | 'exiting';
+  alertFrequency?: 'once' | 'every_time';
+  alertMessage?: string;
   locked?: boolean;
   visible?: boolean;
 }

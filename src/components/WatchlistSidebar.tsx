@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pencil, Check, Copy, Plus, Trash2, Search, X, ArrowUp, ArrowDown, LayoutGrid, List, Grid3x3, Download, Upload } from 'lucide-react';
+import { Pencil, Check, Copy, Plus, Trash2, Search, X, ArrowUp, ArrowDown, LayoutGrid, List, Grid3x3, Download, Upload, RotateCcw } from 'lucide-react';
 import type { WatchlistItem } from '../types/market';
 import { PaperTradingPanel } from './PaperTradingPanel';
 
@@ -407,7 +407,13 @@ interface WatchlistSidebarProps {
   onSelectSymbol: (symbol: string) => void;
 }
 
-export const WatchlistSidebar: React.FC<WatchlistSidebarProps> = ({
+const DEFAULT_WATCHLISTS: SavedWatchlist[] = [
+  { id: 'wl-all', name: 'All Instruments', symbols: [] },
+  { id: 'wl-crypto', name: 'Crypto', symbols: ['BTCUSD', 'ETHUSD', 'SOLUSD'] },
+  { id: 'wl-stocks', name: 'Equities', symbols: ['AAPL', 'NVDA', 'TSLA', 'MSFT', 'SPY'] },
+];
+
+export const WatchlistSidebar: React.FC<WatchlistSidebarProps> = React.memo(({
   items,
   activeSymbol,
   onSelectSymbol,
@@ -422,11 +428,7 @@ export const WatchlistSidebar: React.FC<WatchlistSidebarProps> = ({
     } catch {
       // Ignore storage errors
     }
-    return [
-      { id: 'wl-all', name: 'All Instruments', symbols: [] },
-      { id: 'wl-crypto', name: 'Crypto', symbols: ['BTCUSD', 'ETHUSD', 'SOLUSD'] },
-      { id: 'wl-stocks', name: 'Equities', symbols: ['AAPL', 'NVDA', 'TSLA', 'MSFT', 'SPY'] },
-    ];
+    return DEFAULT_WATCHLISTS;
   });
   const [activeId, setActiveId] = useState<string>(() => watchlists[0]?.id ?? 'wl-1');
   const [isEditing, setIsEditing] = useState(false);
@@ -1016,9 +1018,17 @@ export const WatchlistSidebar: React.FC<WatchlistSidebarProps> = ({
       >
         {(
           [
-            { id: 'watchlist', label: 'Watchlist' },
+            { id: 'watchlist', label: `Watchlist (${visibleItems.length})` },
             { id: 'screener', label: 'Screener' },
-            { id: 'news', label: 'News & Cal' },
+            {
+              id: 'news',
+              label: (() => {
+                const highImpactCount = ECONOMIC_CALENDAR_EVENTS.filter(
+                  (ev) => ev.impact === 'High'
+                ).length;
+                return highImpactCount > 0 ? `News & Cal (${highImpactCount})` : 'News & Cal';
+              })(),
+            },
           ] as const
         ).map((tab) => {
           const isActive = sidebarTab === tab.id;
@@ -1577,6 +1587,18 @@ export const WatchlistSidebar: React.FC<WatchlistSidebarProps> = ({
               style={{ background: 'none', border: 'none', color: '#787b86', cursor: 'pointer', padding: 2, display: 'flex' }}
             >
               <Upload size={13} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setWatchlists(DEFAULT_WATCHLISTS);
+                setActiveId('wl-all');
+              }}
+              title="Reset watchlists to defaults"
+              aria-label="Reset watchlists"
+              style={{ background: 'none', border: 'none', color: '#787b86', cursor: 'pointer', padding: 2, display: 'flex' }}
+            >
+              <RotateCcw size={13} />
             </button>
             <span
               title={headerLedMeta.title}
@@ -2606,4 +2628,4 @@ export const WatchlistSidebar: React.FC<WatchlistSidebarProps> = ({
       )}
     </aside>
   );
-};
+});

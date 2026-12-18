@@ -236,6 +236,15 @@ export const DrawingToolbar: React.FC<DrawingToolbarProps> = ({
         setShowShortcutsModal(false);
         return;
       }
+      if (e.altKey && e.key.toLowerCase() === 'w') {
+        e.preventDefault();
+        if (onToggleMagnetMode) {
+          onToggleMagnetMode();
+        } else {
+          setLocalMagnet((prev) => !prev);
+        }
+        return;
+      }
       const tool = getDrawingToolByShortcut(e);
       if (tool) {
         e.preventDefault();
@@ -244,7 +253,7 @@ export const DrawingToolbar: React.FC<DrawingToolbarProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onSelectTool, openGroupId, showQuickSearch, showShortcutsModal]);
+  }, [onSelectTool, onToggleMagnetMode, openGroupId, showQuickSearch, showShortcutsModal]);
 
   const toggleFavorite = (toolId: DrawingToolType) => {
     setFavorites((prev) =>

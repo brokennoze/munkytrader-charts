@@ -206,7 +206,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
   z-index: 10;
 }
 
@@ -231,6 +231,11 @@
   font-size: 12px;
   padding: 4px 0;
   cursor: pointer;
+}
+
+.stub-checkbox-row:hover {
+  background: #2a2e39;
+  border-radius: 4px;
 }
 
 .tv-script-drawer {
@@ -513,9 +518,9 @@
 }
 
 .tv-stub-popover {
-  background-color: var(--tv-bg-toolbar);
-  border: 1px solid var(--tv-border);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  background-color: #1e222d;
+  border: 1px solid #2a2e39;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
 }
 
 .tv-alert-toast {
@@ -564,6 +569,9 @@ textarea:focus-visible,
   width: min(92vw, 560px);
   max-height: 78vh;
   overflow-y: auto;
+  background: #1e222d;
+  border: 1px solid #2a2e39;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
 }
 
 .tv-layouts-save-row {

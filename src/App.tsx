@@ -6,6 +6,7 @@ import type { DrawingObject, DrawingToolType } from './stubs/drawings';
 import { DEFAULT_INDICATORS, computeSMA, type IndicatorConfig } from './stubs/indicators';
 import {
   evaluateScriptStub,
+  loadSavedScripts,
   SAMPLE_SCRIPT_STUB,
   type ScriptEvaluationResult,
   type ScriptTrigger,
@@ -14,6 +15,7 @@ import { ChartPane, type ChartPaneConfig, type ScriptPlotData } from './componen
 import type { ChartType } from './components/CandlestickChart';
 import { WatchlistSidebar } from './components/WatchlistSidebar';
 import { DrawingToolbar } from './components/DrawingToolbar';
+import { useDraggableDialog } from './hooks/useDraggableDialog';
 import './App.css';
 
 const TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1H', '4H', '1D'];
@@ -98,15 +100,6 @@ type LayerDrawing = DrawingObject & {
   lineStyle?: 'solid' | 'dashed' | 'dotted';
 };
 
-function loadSavedScripts(): ScriptTrigger[] {
-  try {
-    const raw = localStorage.getItem(SCRIPTS_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as ScriptTrigger[]) : [];
-  } catch {
-    return [];
-  }
-}
-
 function loadScriptDrawerHeight(): number {
   try {
     const raw = localStorage.getItem(SCRIPT_DRAWER_HEIGHT_KEY);
@@ -159,6 +152,8 @@ function getGridClass(count: number): string {
 }
 
 export function App() {
+  const indicatorsDrag = useDraggableDialog('chartview_indicators_pos_v1');
+  const drawingSettingsDrag = useDraggableDialog('chartview_drawing_settings_pos_v1');
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
   const [panes, setPanes] = useState<ChartPaneConfig[]>([
     { id: 'pane-1', symbol: 'BTCUSD', timeframe: '1H', visibleCount: DEFAULT_VISIBLE_COUNT },
@@ -178,6 +173,7 @@ export function App() {
   >({});
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const [settingsDrawingId, setSettingsDrawingId] = useState<string | null>(null);
+  const [drawingSettingsTab, setDrawingSettingsTab] = useState<'style' | 'coordinates' | 'alerts'>('style');
   const [showLayers, setShowLayers] = useState(false);
   const [showSymbolSearch, setShowSymbolSearch] = useState(false);
   const [symbolQuery, setSymbolQuery] = useState('');
@@ -247,9 +243,15 @@ export function App() {
   }, [layoutNameInput, savedLayouts, panes, chartType, indicators, persistLayouts]);
 
   const handleLoadLayout = useCallback((layout: SavedLayout) => {
-    const nextPanes = layout.panes.map((p) => ({ ...p }));
-    setPanes(nextPanes);
-    setActivePaneId(nextPanes[0]?.id ?? 'pane-1');
+    setPanes((prevPanes) => {
+      const fallbackSymbol = prevPanes[0]?.symbol ?? 'BTCUSD';
+      const nextPanes = layout.panes.map((p, idx) => ({
+        ...p,
+        symbol: prevPanes[idx]?.symbol ?? fallbackSymbol,
+      }));
+      setActivePaneId(nextPanes[0]?.id ?? 'pane-1');
+      return nextPanes;
+    });
     setChartType(layout.chartType);
     setIndicators(layout.indicators.map((ind) => ({ ...ind })));
     setShowLayouts(false);
@@ -628,14 +630,71 @@ export function App() {
         window.setTimeout(() => setAlertToast(null), 2500);
         return;
       }
-      if (e.key === 'Escape' && showCommandPalette) {
+      if (e.altKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        setShowLayers((v) => !v);
+        setShowLayouts(false);
+        setShowAlerts(false);
+        setShowIndicators(false);
+        return;
+      }
+      if (e.altKey && e.key.toLowerCase() === 'i') {
+        e.preventDefault();
+        setShowIndicators((v) => !v);
+        setShowLayouts(false);
+        setShowLayers(false);
+        setShowAlerts(false);
+        return;
+      }
+      if (e.altKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setShowAlerts((v) => !v);
+        setShowLayouts(false);
+        setShowLayers(false);
+        setShowIndicators(false);
+        return;
+      }
+      if (e.altKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setShowScriptPanel((v) => !v);
+        return;
+      }
+      if (
+        e.key === 'Escape' &&
+        (showCommandPalette ||
+          showLayouts ||
+          showLayers ||
+          showAlerts ||
+          showIndicators ||
+          showSymbolSearch ||
+          settingsDrawingId !== null)
+      ) {
         e.preventDefault();
         setShowCommandPalette(false);
+        setShowLayouts(false);
+        setShowLayers(false);
+        setShowAlerts(false);
+        setShowIndicators(false);
+        setShowSymbolSearch(false);
+        setSettingsDrawingId(null);
       }
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [showCommandPalette, panes, chartType, indicators, savedLayouts, persistLayouts]);
+  }, [
+    showCommandPalette,
+    showLayouts,
+    showLayers,
+    showAlerts,
+    showIndicators,
+    showSymbolSearch,
+    settingsDrawingId,
+    panes,
+    chartType,
+    indicators,
+    savedLayouts,
+    persistLayouts,
+  ]);
 
   useEffect(() => {
     if (showCommandPalette) {
@@ -1024,7 +1083,12 @@ export function App() {
           <button
             type="button"
             className={`tv-feature-btn ${showLayouts ? 'active' : ''}`}
-            onClick={() => setShowLayouts((v) => !v)}
+            onClick={() => {
+              setShowLayouts((v) => !v);
+              setShowLayers(false);
+              setShowAlerts(false);
+              setShowIndicators(false);
+            }}
           >
             <LayoutGrid size={15} />
             <span>Layouts</span>
@@ -1032,15 +1096,27 @@ export function App() {
           <button
             type="button"
             className={`tv-feature-btn ${showLayers ? 'active' : ''}`}
-            onClick={() => setShowLayers((v) => !v)}
+            onClick={() => {
+              setShowLayers((v) => !v);
+              setShowLayouts(false);
+              setShowAlerts(false);
+              setShowIndicators(false);
+            }}
           >
             <Layers size={15} />
-            <span>Layers ({activeDrawings.length})</span>
+            <span>
+              Layers ({activeDrawings.length + indicators.length + activeOscillators.length + (scriptPlot ? 1 : 0)})
+            </span>
           </button>
           <button
             type="button"
             className={`tv-feature-btn ${showAlerts ? 'active' : ''}`}
-            onClick={() => setShowAlerts((v) => !v)}
+            onClick={() => {
+              setShowAlerts((v) => !v);
+              setShowLayouts(false);
+              setShowLayers(false);
+              setShowIndicators(false);
+            }}
           >
             <Bell size={15} />
             <span>Alerts ({alerts.filter((a) => !a.triggered).length})</span>
@@ -1048,10 +1124,15 @@ export function App() {
           <button
             type="button"
             className={`tv-feature-btn ${showIndicators ? 'active' : ''}`}
-            onClick={() => setShowIndicators((v) => !v)}
+            onClick={() => {
+              setShowIndicators((v) => !v);
+              setShowLayouts(false);
+              setShowLayers(false);
+              setShowAlerts(false);
+            }}
           >
             <Activity size={15} />
-            <span>Indicators</span>
+            <span>Indicators ({indicators.filter(i => i.enabled).length + activeOscillators.length + (scriptPlot ? 1 : 0)})</span>
           </button>
           <button
             type="button"
@@ -1291,7 +1372,16 @@ export function App() {
                                         value={ind.period}
                                         onChange={(e) => {
                                           const val = Math.max(1, Number(e.target.value) || 1);
-                                          updateIndicator(ind.id, { period: val });
+                                          const autoName = ind.customName
+                                            ? ind.name
+                                            : ind.id.startsWith('sma')
+                                              ? `SMA ${val}`
+                                              : ind.id.startsWith('ema')
+                                                ? `EMA ${val}`
+                                                : ind.id.startsWith('bb')
+                                                  ? `Bollinger Bands (${val})`
+                                                  : ind.name;
+                                          updateIndicator(ind.id, { period: val, name: autoName });
                                         }}
                                         style={{
                                           width: 68,
@@ -1721,9 +1811,20 @@ export function App() {
             {settingsDrawing && (
               <div
                 className="tv-stub-popover"
-                style={{ left: 16, right: 'auto', top: 16 }}
+                style={{
+                  left: 16,
+                  right: 'auto',
+                  top: 16,
+                  ...(drawingSettingsDrag.pos
+                    ? { position: 'fixed', left: drawingSettingsDrag.pos.x, top: drawingSettingsDrag.pos.y, right: 'auto' }
+                    : {}),
+                }}
               >
-                <div className="stub-header" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <div
+                  className="stub-header"
+                  style={{ display: 'flex', justifyContent: 'space-between', cursor: 'grab' }}
+                  onMouseDown={drawingSettingsDrag.onDragStart}
+                >
                   <span>Drawing Settings ({settingsDrawing.type})</span>
                   <button
                     type="button"
@@ -1733,111 +1834,338 @@ export function App() {
                     ×
                   </button>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6, fontSize: 12 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span>Color</span>
-                    <input
-                      type="color"
-                      value={settingsDrawing.color}
-                      onChange={(e) =>
-                        handleUpdateDrawing(activePane.symbol, {
-                          ...settingsDrawing,
-                          color: e.target.value,
-                        })
-                      }
-                    />
-                  </label>
-                  {settingsDrawing.type !== 'text' &&
-                    settingsDrawing.type !== 'measure' &&
-                    settingsDrawing.type !== 'longpos' &&
-                    settingsDrawing.type !== 'shortpos' && (
-                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <span>Width ({settingsDrawing.lineWidth ?? 1.5}px)</span>
-                      <input
-                        type="range"
-                        min={1}
-                        max={6}
-                        step={0.5}
-                        value={settingsDrawing.lineWidth ?? 1.5}
-                        onChange={(e) =>
-                          handleUpdateDrawing(activePane.symbol, {
-                            ...settingsDrawing,
-                            lineWidth: Number(e.target.value),
-                          })
-                        }
-                      />
-                    </label>
+                <div style={{ display: 'flex', gap: 4, marginTop: 6, borderBottom: '1px solid #2a2e39', paddingBottom: 6 }}>
+                  {(['style', 'coordinates', 'alerts'] as const).map((tab) => (
+                    <button
+                      key={tab}
+                      type="button"
+                      className={`tv-tf-btn ${drawingSettingsTab === tab ? 'active' : ''}`}
+                      style={{ textTransform: 'capitalize', flex: 1 }}
+                      onClick={() => setDrawingSettingsTab(tab)}
+                    >
+                      {tab}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8, fontSize: 12 }}>
+                  {drawingSettingsTab === 'style' && (
+                    <>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <span>Label / Caption</span>
+                        <input
+                          type="text"
+                          value={settingsDrawing.label ?? ''}
+                          placeholder="Optional label..."
+                          onChange={(e) =>
+                            handleUpdateDrawing(activePane.symbol, {
+                              ...settingsDrawing,
+                              label: e.target.value,
+                            })
+                          }
+                          style={{
+                            background: '#1e222d',
+                            color: '#d1d4dc',
+                            border: '1px solid #2a2e39',
+                            borderRadius: 3,
+                            padding: '3px 6px',
+                          }}
+                        />
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <span>Color</span>
+                        <input
+                          type="color"
+                          value={settingsDrawing.color}
+                          onChange={(e) =>
+                            handleUpdateDrawing(activePane.symbol, {
+                              ...settingsDrawing,
+                              color: e.target.value,
+                            })
+                          }
+                        />
+                      </label>
+                      {settingsDrawing.type !== 'text' && (
+                        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <span>Line Width ({settingsDrawing.lineWidth ?? 1.5}px)</span>
+                          <input
+                            type="range"
+                            min={1}
+                            max={6}
+                            step={0.5}
+                            value={settingsDrawing.lineWidth ?? 1.5}
+                            onChange={(e) =>
+                              handleUpdateDrawing(activePane.symbol, {
+                                ...settingsDrawing,
+                                lineWidth: Number(e.target.value),
+                              })
+                            }
+                          />
+                        </label>
+                      )}
+                      {settingsDrawing.type !== 'text' && (
+                        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <span>Line Style</span>
+                          <select
+                            value={settingsDrawing.lineStyle ?? 'solid'}
+                            onChange={(e) =>
+                              handleUpdateDrawing(activePane.symbol, {
+                                ...settingsDrawing,
+                                lineStyle: e.target.value as 'solid' | 'dashed' | 'dotted',
+                              })
+                            }
+                            style={{
+                              background: '#1e222d',
+                              color: '#d1d4dc',
+                              border: '1px solid #2a2e39',
+                              borderRadius: 3,
+                              padding: '2px 6px',
+                            }}
+                          >
+                            <option value="solid">Solid</option>
+                            <option value="dashed">Dashed</option>
+                            <option value="dotted">Dotted</option>
+                          </select>
+                        </label>
+                      )}
+                      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <span>Opacity ({Math.round((settingsDrawing.opacity ?? 1) * 100)}%)</span>
+                        <input
+                          type="range"
+                          min={0.2}
+                          max={1}
+                          step={0.05}
+                          value={settingsDrawing.opacity ?? 1}
+                          onChange={(e) =>
+                            handleUpdateDrawing(activePane.symbol, {
+                              ...settingsDrawing,
+                              opacity: Number(e.target.value),
+                            })
+                          }
+                        />
+                      </label>
+                      {(settingsDrawing.type === 'text' ||
+                        settingsDrawing.type === 'fib' ||
+                        settingsDrawing.type === 'measure') && (
+                        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <span>Font Size ({settingsDrawing.fontSize ?? (settingsDrawing.type === 'text' ? 12 : 10)}px)</span>
+                          <input
+                            type="range"
+                            min={9}
+                            max={24}
+                            step={1}
+                            value={settingsDrawing.fontSize ?? (settingsDrawing.type === 'text' ? 12 : 10)}
+                            onChange={(e) =>
+                              handleUpdateDrawing(activePane.symbol, {
+                                ...settingsDrawing,
+                                fontSize: Number(e.target.value),
+                              })
+                            }
+                          />
+                        </label>
+                      )}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, paddingTop: 2 }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={settingsDrawing.visible !== false}
+                            onChange={(e) =>
+                              handleUpdateDrawing(activePane.symbol, {
+                                ...settingsDrawing,
+                                visible: e.target.checked,
+                              })
+                            }
+                          />
+                          <span>Visible</span>
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(settingsDrawing.locked)}
+                            onChange={(e) =>
+                              handleUpdateDrawing(activePane.symbol, {
+                                ...settingsDrawing,
+                                locked: e.target.checked,
+                              })
+                            }
+                          />
+                          <span>Locked</span>
+                        </label>
+                      </div>
+                    </>
                   )}
-                  {settingsDrawing.type !== 'text' &&
-                    settingsDrawing.type !== 'fib' &&
-                    settingsDrawing.type !== 'measure' &&
-                    settingsDrawing.type !== 'longpos' &&
-                    settingsDrawing.type !== 'shortpos' && (
-                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <span>Line Style</span>
-                      <select
-                        value={settingsDrawing.lineStyle ?? 'solid'}
-                        onChange={(e) =>
-                          handleUpdateDrawing(activePane.symbol, {
-                            ...settingsDrawing,
-                            lineStyle: e.target.value as 'solid' | 'dashed',
-                          })
-                        }
-                        style={{
-                          background: '#1e222d',
-                          color: '#d1d4dc',
-                          border: '1px solid #2a2e39',
-                          borderRadius: 3,
-                          padding: '2px 6px',
-                        }}
-                      >
-                        <option value="solid">Solid</option>
-                        <option value="dashed">Dashed</option>
-                      </select>
-                    </label>
+
+                  {drawingSettingsTab === 'coordinates' && (
+                    <>
+                      {settingsDrawing.points.slice(0, 2).map((pt, idx) => {
+                        const dtValue = Number.isFinite(pt.time)
+                          ? new Date(pt.time * 1000 - new Date().getTimezoneOffset() * 60000)
+                              .toISOString()
+                              .slice(0, 16)
+                          : '';
+                        return (
+                          <div
+                            key={idx}
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 4,
+                              padding: 6,
+                              background: '#131722',
+                              border: '1px solid #2a2e39',
+                              borderRadius: 4,
+                            }}
+                          >
+                            <span style={{ color: '#9db2bd', fontWeight: 600 }}>Point {idx + 1}</span>
+                            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                              <span>Price</span>
+                              <input
+                                type="number"
+                                step="any"
+                                value={pt.price}
+                                onChange={(e) => {
+                                  const nextPrice = Number(e.target.value);
+                                  if (!Number.isFinite(nextPrice)) return;
+                                  const nextPoints = settingsDrawing.points.map((p, i) =>
+                                    i === idx ? { ...p, price: nextPrice } : p
+                                  );
+                                  handleUpdateDrawing(activePane.symbol, {
+                                    ...settingsDrawing,
+                                    points: nextPoints,
+                                  });
+                                }}
+                                style={{
+                                  width: 110,
+                                  background: '#1e222d',
+                                  color: '#d1d4dc',
+                                  border: '1px solid #2a2e39',
+                                  borderRadius: 3,
+                                  padding: '2px 6px',
+                                }}
+                              />
+                            </label>
+                            <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                              <span>Time</span>
+                              <input
+                                type="datetime-local"
+                                value={dtValue}
+                                onChange={(e) => {
+                                  const ms = Date.parse(e.target.value);
+                                  if (!Number.isFinite(ms)) return;
+                                  const nextPoints = settingsDrawing.points.map((p, i) =>
+                                    i === idx ? { ...p, time: Math.floor(ms / 1000) } : p
+                                  );
+                                  handleUpdateDrawing(activePane.symbol, {
+                                    ...settingsDrawing,
+                                    points: nextPoints,
+                                  });
+                                }}
+                                style={{
+                                  background: '#1e222d',
+                                  color: '#d1d4dc',
+                                  border: '1px solid #2a2e39',
+                                  borderRadius: 3,
+                                  padding: '2px 4px',
+                                  fontSize: 11,
+                                }}
+                              />
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </>
                   )}
-                  {(settingsDrawing.type === 'text' ||
-                    settingsDrawing.type === 'fib' ||
-                    settingsDrawing.type === 'measure') && (
-                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <span>Font Size ({settingsDrawing.fontSize ?? (settingsDrawing.type === 'text' ? 12 : 10)}px)</span>
-                      <input
-                        type="range"
-                        min={9}
-                        max={24}
-                        step={1}
-                        value={settingsDrawing.fontSize ?? (settingsDrawing.type === 'text' ? 12 : 10)}
-                        onChange={(e) =>
-                          handleUpdateDrawing(activePane.symbol, {
-                            ...settingsDrawing,
-                            fontSize: Number(e.target.value),
-                          })
-                        }
-                      />
-                    </label>
+
+                  {drawingSettingsTab === 'alerts' && (
+                    <>
+                      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                        <span>Enable Alert</span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(settingsDrawing.alertOnTouch)}
+                          onChange={(e) =>
+                            handleUpdateDrawing(activePane.symbol, {
+                              ...settingsDrawing,
+                              alertOnTouch: e.target.checked,
+                            })
+                          }
+                        />
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <span>Condition</span>
+                        <select
+                          value={settingsDrawing.alertCondition ?? 'crossing'}
+                          onChange={(e) =>
+                            handleUpdateDrawing(activePane.symbol, {
+                              ...settingsDrawing,
+                              alertCondition: e.target.value as
+                                | 'crossing'
+                                | 'crossing_up'
+                                | 'crossing_down'
+                                | 'entering'
+                                | 'exiting',
+                            })
+                          }
+                          style={{
+                            background: '#1e222d',
+                            color: '#d1d4dc',
+                            border: '1px solid #2a2e39',
+                            borderRadius: 3,
+                            padding: '2px 6px',
+                          }}
+                        >
+                          <option value="crossing">Crossing</option>
+                          <option value="crossing_up">Crossing Up</option>
+                          <option value="crossing_down">Crossing Down</option>
+                          <option value="entering">Entering Shape</option>
+                          <option value="exiting">Exiting Shape</option>
+                        </select>
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <span>Trigger</span>
+                        <select
+                          value={settingsDrawing.alertFrequency ?? 'once'}
+                          onChange={(e) =>
+                            handleUpdateDrawing(activePane.symbol, {
+                              ...settingsDrawing,
+                              alertFrequency: e.target.value as 'once' | 'every_time',
+                            })
+                          }
+                          style={{
+                            background: '#1e222d',
+                            color: '#d1d4dc',
+                            border: '1px solid #2a2e39',
+                            borderRadius: 3,
+                            padding: '2px 6px',
+                          }}
+                        >
+                          <option value="once">Once</option>
+                          <option value="every_time">Every Time</option>
+                        </select>
+                      </label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <span>Custom Alert Message</span>
+                        <input
+                          type="text"
+                          value={settingsDrawing.alertMessage ?? ''}
+                          placeholder="Alert triggered..."
+                          onChange={(e) =>
+                            handleUpdateDrawing(activePane.symbol, {
+                              ...settingsDrawing,
+                              alertMessage: e.target.value,
+                            })
+                          }
+                          style={{
+                            background: '#1e222d',
+                            color: '#d1d4dc',
+                            border: '1px solid #2a2e39',
+                            borderRadius: 3,
+                            padding: '3px 6px',
+                          }}
+                        />
+                      </label>
+                    </>
                   )}
-                  {settingsDrawing.type === 'text' && (
-                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <span>Text</span>
-                      <input
-                        type="text"
-                        value={settingsDrawing.label ?? ''}
-                        onChange={(e) =>
-                          handleUpdateDrawing(activePane.symbol, {
-                            ...settingsDrawing,
-                            label: e.target.value,
-                          })
-                        }
-                        style={{
-                          background: '#1e222d',
-                          color: '#d1d4dc',
-                          border: '1px solid #2a2e39',
-                          borderRadius: 3,
-                          padding: '3px 6px',
-                        }}
-                      />
-                    </label>
-                  )}
+
                   <button
                     type="button"
                     className="tv-tf-btn"
@@ -1999,10 +2327,14 @@ export function App() {
                       overflow: 'hidden',
                       boxShadow: '0 16px 48px rgba(0, 0, 0, 0.5)',
                       color: '#d1d4dc',
+                      ...(indicatorsDrag.pos
+                        ? { position: 'fixed', left: indicatorsDrag.pos.x, top: indicatorsDrag.pos.y, margin: 0 }
+                        : {}),
                     }}
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div
+                      onMouseDown={indicatorsDrag.onDragStart}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -2010,6 +2342,7 @@ export function App() {
                         gap: 8,
                         padding: '12px 16px',
                         borderBottom: '1px solid #2a2e39',
+                        cursor: 'grab',
                       }}
                     >
                       <span style={{ fontSize: 15, fontWeight: 600 }}>Indicators, Metrics &amp; Strategies</span>

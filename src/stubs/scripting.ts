@@ -39,6 +39,8 @@ export interface BacktestStats {
 export interface ScriptEvaluationResult {
   triggered: boolean;
   message?: string;
+  overlay: boolean;
+  hlines?: Array<{ value: number; color?: string }>;
   signals: ScriptSignal[];
   lines: ScriptPlotLine[];
   markers: ScriptMarker[];
@@ -243,6 +245,201 @@ if ta.crossunder(fast, slow)
     strategy.close("Long")`,
     enabled: true,
   },
+  {
+    id: 'sma-200-institutional',
+    name: 'SMA 200 Institutional',
+    source: `//@version=5
+indicator("SMA 200 Institutional", overlay=true)
+sma200 = ta.sma(close, 200)
+plot(sma200, title="SMA 200", color=color.orange)`,
+    enabled: true,
+  },
+  {
+    id: 'ema-50-200-cross',
+    name: 'EMA 50/200 Death/Golden Cross',
+    source: `//@version=5
+strategy("EMA 50/200 Death/Golden Cross", overlay=true)
+fast = ta.ema(close, 50)
+slow = ta.ema(close, 200)
+
+if ta.crossover(fast, slow)
+    strategy.entry("Long", strategy.long)
+
+if ta.crossunder(fast, slow)
+    strategy.close("Long")`,
+    enabled: true,
+  },
+  {
+    id: 'rsi-7-fast-scalp',
+    name: 'RSI (7) Fast Scalp',
+    source: `//@version=5
+indicator("RSI (7) Fast Scalp", overlay=false)
+rsiVal = ta.rsi(close, 7)
+plot(rsiVal, title="RSI 7", color=color.purple)
+hline(80, "Overbought", color=color.red)
+hline(20, "Oversold", color=color.green)`,
+    enabled: true,
+  },
+  {
+    id: 'rsi-21-swing',
+    name: 'RSI (21) Swing',
+    source: `//@version=5
+indicator("RSI (21) Swing", overlay=false)
+rsiVal = ta.rsi(close, 21)
+plot(rsiVal, title="RSI 21", color=color.purple)
+hline(65, "Upper", color=color.red)
+hline(35, "Lower", color=color.green)`,
+    enabled: true,
+  },
+  {
+    id: 'macd-fast-5-13-6',
+    name: 'MACD Fast (5/13/6)',
+    source: `//@version=5
+strategy("MACD Fast (5/13/6)", overlay=false)
+[macdLine, signalLine, histLine] = ta.macd(close, 5, 13, 6)
+
+if ta.crossover(macdLine, signalLine)
+    strategy.entry("Long", strategy.long)
+
+if ta.crossunder(macdLine, signalLine)
+    strategy.close("Long")`,
+    enabled: true,
+  },
+  {
+    id: 'macd-slow-24-52-18',
+    name: 'MACD Slow (24/52/18)',
+    source: `//@version=5
+strategy("MACD Slow (24/52/18)", overlay=false)
+[macdLine, signalLine, histLine] = ta.macd(close, 24, 52, 18)
+
+if ta.crossover(macdLine, signalLine)
+    strategy.entry("Long", strategy.long)
+
+if ta.crossunder(macdLine, signalLine)
+    strategy.close("Long")`,
+    enabled: true,
+  },
+  {
+    id: 'bb-tight-20-15',
+    name: 'Bollinger Bands Tight (20, 1.5)',
+    source: `//@version=5
+strategy("Bollinger Bands Tight (20, 1.5)", overlay=true)
+[middle, upper, lower] = ta.bb(close, 20, 1.5)
+
+if ta.crossover(close, lower)
+    strategy.entry("Long", strategy.long)
+
+if ta.crossunder(close, upper)
+    strategy.close("Long")`,
+    enabled: true,
+  },
+  {
+    id: 'bb-wide-20-25',
+    name: 'Bollinger Bands Wide (20, 2.5)',
+    source: `//@version=5
+strategy("Bollinger Bands Wide (20, 2.5)", overlay=true)
+[middle, upper, lower] = ta.bb(close, 20, 2.5)
+
+if ta.crossover(close, lower)
+    strategy.entry("Long", strategy.long)
+
+if ta.crossunder(close, upper)
+    strategy.close("Long")`,
+    enabled: true,
+  },
+  {
+    id: 'sma-10-20-momentum',
+    name: 'SMA 10/20 Momentum',
+    source: `//@version=5
+strategy("SMA 10/20 Momentum", overlay=true)
+fast = ta.sma(close, 10)
+slow = ta.sma(close, 20)
+
+if ta.crossover(fast, slow)
+    strategy.entry("Long", strategy.long)
+
+if ta.crossunder(fast, slow)
+    strategy.close("Long")`,
+    enabled: true,
+  },
+  {
+    id: 'ema-21-55-swing',
+    name: 'EMA 21/55 Swing',
+    source: `//@version=5
+strategy("EMA 21/55 Swing", overlay=true)
+fast = ta.ema(close, 21)
+slow = ta.ema(close, 55)
+
+if ta.crossover(fast, slow)
+    strategy.entry("Long", strategy.long)
+
+if ta.crossunder(fast, slow)
+    strategy.close("Long")`,
+    enabled: true,
+  },
+  {
+    id: 'vwap-sma-20-confluence',
+    name: 'VWAP + SMA 20 Confluence',
+    source: `//@version=5
+strategy("VWAP + SMA 20 Confluence", overlay=true)
+vwapVal = ta.vwap()
+sma20 = ta.sma(close, 20)
+
+if ta.crossover(sma20, vwapVal)
+    strategy.entry("Long", strategy.long)
+
+if ta.crossunder(sma20, vwapVal)
+    strategy.close("Long")`,
+    enabled: true,
+  },
+  {
+    id: 'atr-7-short-term',
+    name: 'ATR (7) Short-Term Volatility',
+    source: `//@version=5
+indicator("ATR (7) Short-Term Volatility", overlay=false)
+atrVal = ta.atr(7)
+plot(atrVal, title="ATR 7", color=color.orange)`,
+    enabled: true,
+  },
+  {
+    id: 'atr-21-swing',
+    name: 'ATR (21) Swing Volatility',
+    source: `//@version=5
+indicator("ATR (21) Swing Volatility", overlay=false)
+atrVal = ta.atr(21)
+plot(atrVal, title="ATR 21", color=color.blue)`,
+    enabled: true,
+  },
+  {
+    id: 'hl2-mean-reversion',
+    name: 'HL2 Mean Reversion (EMA 14)',
+    source: `//@version=5
+strategy("HL2 Mean Reversion (EMA 14)", overlay=true)
+fast = ta.ema(hl2, 14)
+slow = ta.sma(hl2, 34)
+
+if ta.crossover(fast, slow)
+    strategy.entry("Long", strategy.long)
+
+if ta.crossunder(fast, slow)
+    strategy.close("Long")`,
+    enabled: true,
+  },
+  {
+    id: 'ohlc4-trend-filter',
+    name: 'OHLC4 Trend Filter (SMA 50)',
+    source: `//@version=5
+strategy("OHLC4 Trend Filter (SMA 50)", overlay=true)
+fast = ta.ema(ohlc4, 20)
+slow = ta.sma(ohlc4, 50)
+
+if ta.crossover(fast, slow)
+    strategy.entry("Long", strategy.long)
+
+if ta.crossunder(fast, slow)
+    strategy.close("Long")`,
+    enabled: true,
+  },
 ];
 
 export const SAMPLE_SCRIPT_STUB: ScriptTrigger = BUILT_IN_SCRIPTS[0];
@@ -278,7 +475,15 @@ export function loadSavedScripts(): ScriptTrigger[] {
     if (!Array.isArray(parsed) || parsed.length === 0) {
       return cloneBuiltInScripts();
     }
-    return parsed as ScriptTrigger[];
+    const stored = parsed as ScriptTrigger[];
+    const existingIds = new Set(stored.map((s) => s.id));
+    const missing = cloneBuiltInScripts().filter((b) => !existingIds.has(b.id));
+    if (missing.length > 0) {
+      const merged = [...stored, ...missing];
+      storage.setItem(STORAGE_KEY, JSON.stringify(merged));
+      return merged;
+    }
+    return stored;
   } catch {
     return cloneBuiltInScripts();
   }
@@ -560,6 +765,41 @@ function resolvePlotColor(raw?: string): string | undefined {
   return PINE_COLORS[named];
 }
 
+function parseHlines(source: string): Array<{ value: number; color?: string }> {
+  const hlines: Array<{ value: number; color?: string }> = [];
+  const hlineRegex = /\bhline\s*\(([^)]+)\)/gi;
+  let match: RegExpExecArray | null;
+  while ((match = hlineRegex.exec(source)) !== null) {
+    const args = match[1].split(',').map((part) => part.trim());
+    if (args.length === 0 || !args[0]) continue;
+    const value = Number.parseFloat(args[0]);
+    if (!Number.isFinite(value)) continue;
+
+    let color: string | undefined;
+    for (let i = 1; i < args.length; i++) {
+      const colorMatch = /^color\s*=\s*(.+)$/i.exec(args[i]);
+      if (colorMatch) {
+        color = resolvePlotColor(colorMatch[1]);
+        break;
+      }
+    }
+
+    hlines.push(color ? { value, color } : { value });
+  }
+  return hlines;
+}
+
+function parseOverlay(source: string): boolean {
+  const overlayMatch = /\b(?:indicator|strategy)\s*\([^)]*\boverlay\s*=\s*(true|false)/i.exec(source);
+  if (overlayMatch) {
+    return overlayMatch[1].toLowerCase() === 'true';
+  }
+  if (/\b(?:ta\.)?(?:rsi|macd)\s*\(/i.test(source)) {
+    return false;
+  }
+  return true;
+}
+
 function parsePlotHints(source: string): Map<string, PlotHint> {
   const hints = new Map<string, PlotHint>();
   const plotRegex = /\bplot\s*\(([^)]+)\)/gi;
@@ -782,6 +1022,8 @@ export function evaluateScriptStub(
 ): ScriptEvaluationResult {
   const enabled = typeof scriptOrCode === 'string' ? true : scriptOrCode.enabled;
   const source = typeof scriptOrCode === 'string' ? scriptOrCode : scriptOrCode.source;
+  const overlay = parseOverlay(source);
+  const hlines = parseHlines(source);
 
   if (!enabled || candles.length === 0) {
     const emptyStats: BacktestStats = {
@@ -794,6 +1036,8 @@ export function evaluateScriptStub(
     return {
       triggered: false,
       message: !enabled ? 'Script disabled.' : 'No candles to evaluate.',
+      overlay,
+      ...(hlines.length > 0 ? { hlines } : {}),
       signals: [],
       lines: [],
       markers: [],
@@ -1039,6 +1283,8 @@ export function evaluateScriptStub(
     message: lastSignal
       ? `Last signal: ${lastSignal.type.toUpperCase()} @ ${lastSignal.price.toFixed(2)} (${lastSignal.reason})`
       : 'No crossover signals in current range.',
+    overlay,
+    ...(hlines.length > 0 ? { hlines } : {}),
     signals,
     lines,
     markers,

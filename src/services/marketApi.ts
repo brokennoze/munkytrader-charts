@@ -35,6 +35,40 @@ function toCoinbaseProduct(symbol: string): string | null {
   return null;
 }
 
+function toYahooSymbol(symbol: string): string {
+  const upper = symbol.trim().toUpperCase();
+  if (/^[A-Z]{6}$/.test(upper)) {
+    return `${upper}=X`;
+  }
+  return upper;
+}
+
+const YAHOO_PARAMS: Record<Timeframe, { interval: string; range: string }> = {
+  '1m': { interval: '1m', range: '1d' },
+  '5m': { interval: '5m', range: '5d' },
+  '15m': { interval: '15m', range: '5d' },
+  '1H': { interval: '1h', range: '1mo' },
+  '4H': { interval: '1h', range: '3mo' },
+  '1D': { interval: '1d', range: '1y' },
+};
+
+interface YahooChartResponse {
+  chart?: {
+    result?: Array<{
+      timestamp?: number[];
+      indicators?: {
+        quote?: Array<{
+          open?: Array<number | null>;
+          high?: Array<number | null>;
+          low?: Array<number | null>;
+          close?: Array<number | null>;
+          volume?: Array<number | null>;
+        }>;
+      };
+    }>;
+  };
+}
+
 function aggregateCandles(candles: Candle[], bucketSec: number): Candle[] {
   const buckets = new Map<number, Candle>();
   for (const c of candles) {
@@ -169,10 +203,73 @@ export class CoinbaseMarketApi implements MarketDataProvider {
     }
   }
 
+  private async getYahooCandles(symbol: string, timeframe: Timeframe): Promise<Candle[]> {
+    const yahooSymbol = toYahooSymbol(symbol);
+    const { interval, range } = YAHOO_PARAMS[timeframe];
+    try {
+      const res = await fetch(
+        `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSymbol)}?interval=${interval}&range=${range}`
+      );
+      if (!res.ok) {
+        return this.fallback.getCandles(symbol, timeframe);
+      }
+
+      const data = (await res.json()) as YahooChartResponse;
+      const result = data.chart?.result?.[0];
+      const timestamps = result?.timestamp;
+      const quote = result?.indicators?.quote?.[0];
+      if (!timestamps || !quote || timestamps.length === 0) {
+        return this.fallback.getCandles(symbol, timeframe);
+      }
+
+      const candles: Candle[] = [];
+      for (let i = 0; i < timestamps.length; i += 1) {
+        const time = timestamps[i];
+        const open = quote.open?.[i];
+        const high = quote.high?.[i];
+        const low = quote.low?.[i];
+        const close = quote.close?.[i];
+        const volume = quote.volume?.[i] ?? 0;
+
+        if (
+          typeof time !== 'number' ||
+          typeof open !== 'number' ||
+          typeof high !== 'number' ||
+          typeof low !== 'number' ||
+          typeof close !== 'number' ||
+          !Number.isFinite(open) ||
+          !Number.isFinite(high) ||
+          !Number.isFinite(low) ||
+          !Number.isFinite(close)
+        ) {
+          continue;
+        }
+
+        candles.push({
+          time,
+          open,
+          high,
+          low,
+          close,
+          volume: typeof volume === 'number' && Number.isFinite(volume) ? volume : 0,
+        });
+      }
+
+      if (candles.length === 0) {
+        return this.fallback.getCandles(symbol, timeframe);
+      }
+
+      candles.sort((a, b) => a.time - b.time);
+      return timeframe === '4H' ? aggregateCandles(candles, TIMEFRAME_SECONDS['4H']) : candles;
+    } catch {
+      return this.fallback.getCandles(symbol, timeframe);
+    }
+  }
+
   async getCandles(symbol: string, timeframe: Timeframe): Promise<Candle[]> {
     const productId = toCoinbaseProduct(symbol);
     if (!productId) {
-      return this.fallback.getCandles(symbol, timeframe);
+      return this.getYahooCandles(symbol, timeframe);
     }
 
     // Coinbase REST supports: 60, 300, 900, 3600, 21600, 86400
@@ -216,7 +313,18 @@ export class CoinbaseMarketApi implements MarketDataProvider {
   ): () => void {
     const productId = toCoinbaseProduct(symbol);
     if (!productId) {
-      return () => {};
+      let closed = false;
+      const timer = setInterval(() => {
+        if (closed) return;
+        void this.getCandles(symbol, timeframe).then((candles) => {
+          if (closed || candles.length === 0) return;
+          onCandle(candles[candles.length - 1]);
+        });
+      }, 30_000);
+      return () => {
+        closed = true;
+        clearInterval(timer);
+      };
     }
 
     const intervalSec = TIMEFRAME_SECONDS[timeframe];

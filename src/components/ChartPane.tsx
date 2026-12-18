@@ -117,15 +117,20 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!isMaximized) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && isMaximized) {
         setIsMaximized(false);
+      } else if (isActive && e.altKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        setIsMaximized(v => !v);
+      } else if (isActive && e.altKey && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        setReplayMode(v => !v);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isMaximized]);
+  }, [isMaximized, isActive]);
 
   const handleExportPng = () => {
     const canvas = paneRef.current?.querySelector('canvas');
@@ -238,12 +243,14 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           : undefined
       }
     >
-      <div className="tv-pane-toolbar">
+      <div className="tv-pane-toolbar" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
         <select
           className="tv-pane-select"
           value={pane.symbol}
           onChange={(e) => onChangeSymbol(pane.id, e.target.value)}
+          title="Select instrument"
           aria-label="Select instrument"
+          style={{ height: '24px', boxSizing: 'border-box' }}
         >
           {!watchlist.some((item) => item.symbol === pane.symbol) && (
             <option key={pane.symbol} value={pane.symbol}>
@@ -261,7 +268,9 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           className="tv-pane-select tv-pane-tf-select"
           value={pane.timeframe}
           onChange={(e) => onChangeTimeframe(pane.id, e.target.value as Timeframe)}
+          title="Select timeframe"
           aria-label="Select timeframe"
+          style={{ height: '24px', boxSizing: 'border-box' }}
         >
           {timeframes.map((tf) => (
             <option key={tf} value={tf}>
@@ -284,13 +293,16 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
             marginLeft: 'auto',
             display: 'inline-flex',
             alignItems: 'center',
+            justifyContent: 'center',
+            height: '24px',
+            boxSizing: 'border-box',
             background: oscillatorMode === 'off' ? 'transparent' : 'rgba(41, 98, 255, 0.2)',
             border: '1px solid rgba(148, 163, 184, 0.25)',
             borderRadius: '3px',
             color: oscillatorMode === 'off' ? 'inherit' : '#60a5fa',
             cursor: 'pointer',
             fontSize: '11px',
-            padding: '1px 6px',
+            padding: '0 6px',
           }}
         >
           {oscillatorMode === 'off' ? 'OSC' : oscillatorMode.toUpperCase()}
@@ -305,14 +317,17 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           style={{
             display: 'inline-flex',
             alignItems: 'center',
-            gap: '3px',
+            justifyContent: 'center',
+            gap: '4px',
+            height: '24px',
+            boxSizing: 'border-box',
             background: replayMode ? 'rgba(41, 98, 255, 0.2)' : 'transparent',
-            border: replayMode ? '1px solid rgba(96, 165, 250, 0.4)' : 'none',
+            border: replayMode ? '1px solid rgba(96, 165, 250, 0.4)' : '1px solid transparent',
             borderRadius: '3px',
             color: replayMode ? '#60a5fa' : 'inherit',
             cursor: 'pointer',
             fontSize: '11px',
-            padding: '2px 5px',
+            padding: '0 6px',
           }}
         >
           <History size={14} />
@@ -328,11 +343,15 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           style={{
             display: 'inline-flex',
             alignItems: 'center',
+            justifyContent: 'center',
+            height: '24px',
+            boxSizing: 'border-box',
             background: 'transparent',
             border: 'none',
+            borderRadius: '3px',
             color: saved ? '#22c55e' : 'inherit',
             cursor: 'pointer',
-            padding: '2px 4px',
+            padding: '0 5px',
           }}
         >
           {saved ? <Check size={14} /> : <Camera size={14} />}
@@ -347,11 +366,15 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           style={{
             display: 'inline-flex',
             alignItems: 'center',
+            justifyContent: 'center',
+            height: '24px',
+            boxSizing: 'border-box',
             background: 'transparent',
             border: 'none',
+            borderRadius: '3px',
             color: 'inherit',
             cursor: 'pointer',
-            padding: '2px 4px',
+            padding: '0 5px',
           }}
         >
           <RotateCcw size={14} />
@@ -366,12 +389,15 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           style={{
             display: 'inline-flex',
             alignItems: 'center',
+            justifyContent: 'center',
+            height: '24px',
+            boxSizing: 'border-box',
             background: isMaximized ? 'rgba(41, 98, 255, 0.2)' : 'transparent',
             border: 'none',
             borderRadius: '3px',
             color: isMaximized ? '#60a5fa' : 'inherit',
             cursor: 'pointer',
-            padding: '2px 4px',
+            padding: '0 5px',
           }}
         >
           {isMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
