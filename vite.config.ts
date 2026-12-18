@@ -14,6 +14,18 @@ export default defineConfig({
           if (id.includes('node_modules/lucide-react')) {
             return 'vendor-lucide'
           }
+          if (id.includes('node_modules/firebase')) {
+            return 'vendor-firebase'
+          }
+          if (id.includes('node_modules/lightweight-charts')) {
+            return 'vendor-charts'
+          }
+          if (id.includes('node_modules/zod')) {
+            return 'vendor-zod'
+          }
+          if (id.includes('node_modules/sucrase')) {
+            return 'vendor-sucrase'
+          }
         },
       },
     },

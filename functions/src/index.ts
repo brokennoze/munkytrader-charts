@@ -95,9 +95,14 @@ export const api = onRequest(
     const path = req.path.replace(/^\/api/, '') || '/'
     const query: Record<string, string | undefined> = {}
     for (const [k, v] of Object.entries(req.query)) query[k] = typeof v === 'string' ? v : undefined
-    const forwarded = req.header('x-forwarded-for')?.split(',')[0]?.trim()
+    // Prefer the rightmost proxy-appended X-Forwarded-For entry so clients
+    // cannot spoof the leftmost value to bypass per-IP rate limiting.
+    const xff = req.header('x-forwarded-for')
+    const clientIp = xff
+      ? xff.split(',').map((part) => part.trim()).filter(Boolean).pop()
+      : undefined
     const result = await handleApi(
-      { method: req.method, path, query, ip: forwarded ?? req.ip ?? 'unknown' },
+      { method: req.method, path, query, ip: clientIp ?? req.ip ?? 'unknown' },
       { provider, cache, limiter },
     )
     res.status(result.status)

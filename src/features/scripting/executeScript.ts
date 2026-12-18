@@ -46,6 +46,13 @@ const SHADOWED_GLOBALS = [
   'self',
   'window',
   'globalThis',
+  'global',
+  'process',
+  'Function',
+  'setTimeout',
+  'setInterval',
+  'queueMicrotask',
+  'WebAssembly',
 ] as const;
 
 interface PlotOptionsInput {
@@ -108,6 +115,11 @@ function finiteOrNull(v: unknown): number | null {
 /**
  * Execute already-transpiled JavaScript inside a restricted function scope
  * with dangerous browser/worker globals shadowed as `undefined`.
+ *
+ * NOTE: Parameter shadowing inside a same-origin Web Worker is defense-in-depth
+ * only (not a hard security boundary against deliberate escapes via constructor
+ * chains). Truly untrusted multi-tenant scripts should run inside a sandboxed
+ * iframe (`sandbox="allow-scripts"`, no `allow-same-origin`) or isolated VM.
  */
 export function executeTranspiledScript(req: ScriptExecutionRequest): ScriptRunResult {
   const startMs = performance.now();
