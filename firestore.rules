@@ -1,0 +1,68 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isApproved() {
+      return isSignedIn() && request.auth.token.approved == true;
+    }
+
+    function isOwner(uid) {
+      return isApproved() && request.auth.uid == uid;
+    }
+
+    function isValidVersionedDoc(docData) {
+      return docData.keys().hasAll(['version', 'updatedAt', 'data'])
+        && docData.keys().hasOnly(['version', 'updatedAt', 'data'])
+        && docData.version is int
+        && docData.version >= 1
+        && docData.version <= 100
+        && docData.updatedAt is number
+        && docData.updatedAt > 0;
+    }
+
+    function isValidUserProfile(docData) {
+      return docData.keys().hasOnly(['email', 'displayName', 'plan', 'createdAt', 'updatedAt'])
+        && (!('email' in docData) || (docData.email is string && docData.email.size() <= 320))
+        && (!('displayName' in docData) || (docData.displayName is string && docData.displayName.size() <= 120))
+        && (!('plan' in docData) || docData.plan in ['free', 'pro'])
+        && (!('createdAt' in docData) || docData.createdAt is number)
+        && (!('updatedAt' in docData) || docData.updatedAt is number);
+    }
+
+    function isAllowedSubcollection(subcollection) {
+      return subcollection in ['meta', 'drawings', 'layouts', 'scripts', 'alerts', 'watchlists'];
+    }
+
+    // User profile document
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && isValidUserProfile(request.resource.data);
+      allow delete: if isOwner(uid);
+
+      // Versioned user subcollections (drawings per symbol, meta blobs, etc.)
+      match /{subcollection}/{docId} {
+        allow read: if isOwner(uid) && isAllowedSubcollection(subcollection);
+        allow create, update: if isOwner(uid)
+          && isAllowedSubcollection(subcollection)
+          && docId.size() >= 1
+          && docId.size() <= 128
+          && isValidVersionedDoc(request.resource.data);
+        allow delete: if isOwner(uid) && isAllowedSubcollection(subcollection);
+      }
+    }
+
+    // Invite allowlist is managed strictly via Admin SDK / Cloud Functions.
+    match /allowlist/{email} {
+      allow read, write: if false;
+    }
+
+    // Default deny for everything else.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
