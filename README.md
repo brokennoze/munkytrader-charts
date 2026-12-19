@@ -1,43 +1,54 @@
-# MunkyCharts
+# MunkyCharts V2
 
-A high-performance, browser-based financial charting, technical analysis, Pine-style scripting, and paper trading application built with **React 19**, **TypeScript**, **HTML5 Canvas**, and **Vite**.
+A modular financial charting, technical analysis, and TypeScript scripting web application built with **React 19**, **TypeScript**, **Vite**, **TradingView Lightweight Charts v5**, **Monaco Editor**, and **Firebase**.
 
-## Features
+## Architecture
 
-- **Interactive HTML5 Canvas Charting**:
-  - Candlestick, Hollow Candles, Line, Area, Heikin-Ashi, and Baseline chart types.
-  - Smooth cursor-anchored mouse wheel zoom, middle-mouse / left-drag panning, `Shift+Drag` quick measure, and Y-axis / X-axis drag & double-click auto-fit.
-  - **Volume Profile Visible Range (VPVR)** with Point of Control (POC) & 70% Value Area (VAH/VAL), **Session High/Low**, **Session Shading**, **Candlestick Pattern Recognition**, and **Bar Replay Mode** (`1x`–`10x`).
-  - **Chart Settings** dialog (`⚙`) for custom bull/bear colors, gridlines, live price label, and candle-close countdown toggles.
-- **Indicators & Pine-Style Scripting Engine**:
-  - Multi-instance **SMA**, **EMA**, **Bollinger Bands**, **VWAP**, **RSI (14)**, and **MACD (12, 26, 9)** with per-instance **Inputs** (`Period`, `Source`, `StdDev`, `Offset`) and **Style** (`Color`, `Line Width`, `Line Style`, `Opacity`) in the **Layers** panel.
-  - **28+ Built-in Pine Script Indicators & Strategies** (`ta.sma`, `ta.ema`, `ta.rsi`, `ta.bb`, `ta.macd`, `ta.atr`, `ta.vwap`, `hline`, `crossover`, `crossunder`) supporting both `overlay=true` (main chart) and `overlay=false` (stacked lower sub-panes), plus a resizable **Pine Editor & Strategy Tester** drawer.
-- **Drawing Tools & Alerts**:
-  - Grouped left drawing toolbar with favorites, quick-search (`/`), OHLC magnet (`Alt+W` / `Ctrl`), and **3-tab Drawing Settings** (`Style`, `Coordinates`, `Alerts` for crossing/entering/exiting).
-- **Live Watchlist, Screener & Paper Trading**:
-  - Live **Coinbase WebSocket** streaming for crypto + **Yahoo Finance** delayed feed for stocks/ETFs/forex (with deterministic fallback) and green/orange/red stream status LEDs.
-  - **List**, **Heatmap**, **Correlation Matrix**, **Screener**, and **News & Economic Calendar** views, plus JSON import/export.
-  - **Paper Trading** with Market/Limit/Stop orders, TP/SL brackets, Trailing Stops, 50% Partial Close, Breakeven, DOM ladder, Strategy Tester & Optimizer, and CSV trade journal export.
+```text
+src/
+  domain/     Pure TypeScript models, Zod schemas, timeframes, drawings geometry/hit-test, indicators, alerts (no React)
+  engine/     ChartAdapter over Lightweight Charts v5, series management, drawing primitives, coordinate helpers
+  data/       MarketDataClient (/api proxy), HistoryStore with scroll-back pagination, SocketManager, race-safe loaders
+  features/   Feature UI modules (chart, drawings, indicators, scripting, watchlist, layouts, alerts, mobile)
+  storage/    Versioned persistence + migrations behind Repository (LocalRepo for guests, FirestoreRepo for accounts)
+  store/      Zustand state slices (UI, layout, drawings, indicators, alerts, watchlist)
+  auth/       Firebase AuthProvider, invite-only sign-in modal, account management, guest-to-account merge
+functions/    Firebase Cloud Functions v2 (market data proxy `/api/**`, Identity Platform `beforeUserCreated`, scheduled `evaluateAlerts`)
+```
 
-## Getting Started
+## Local Development
 
 ```bash
 npm install
+cp .env.example .env.local   # Optional: leave blank to run in guest mode
 npm run dev
 ```
 
-## Scripts
+- **Legacy fallback**: append `?legacy=1` to the URL to load the V1 canvas application for side-by-side comparison.
+- **Firebase Emulator Suite**: run Auth, Firestore, and Functions locally with `firebase emulators:start` (build functions first via `npm --prefix functions run build`).
+- **Quality checks**:
+  - `npm test` — Run client Vitest unit tests
+  - `npm run lint` — Run `oxlint` (zero warnings)
+  - `npm run build` — Type-check (`tsc -b`) and build the production bundle into `dist/`
+  - `npm --prefix functions test` / `npm --prefix functions run build` — Test and build Cloud Functions
 
-- `npm run dev` — Start the Vite development server
-- `npm run build` — Type-check (`tsc -b`) and build production bundle into `dist/`
-- `npm run lint` — Run `oxlint` across `src/`
-- `npm test` — Run the **Vitest** test suite (`43` tests across `5` files)
+## Invite-Only Setup & Secrets
 
-## Deployment (Firebase Hosting)
+MunkyCharts V2 uses open guest mode (`localStorage`) plus **invite-only accounts** enforced server-side via **Firebase Authentication with Identity Platform** and Firestore Security Rules (`firestore.rules`):
 
-`firebase.json` is pre-configured for SPA routing and asset caching:
+1. Upgrade Firebase Auth to **Identity Platform** and deploy `beforeUserCreated` (`firebase deploy --only functions,firestore:rules`).
+2. Invite users (or revoke access) using the Admin SDK script:
+   ```bash
+   node scripts/invite.mjs friend@example.com --role member
+   node scripts/invite.mjs owner@example.com --role owner
+   node scripts/invite.mjs friend@example.com --revoke
+   ```
+3. Store third-party market data vendor credentials in **Google Cloud Secret Manager** (never in `.env` or client bundles):
+   ```bash
+   firebase functions:secrets:set VENDOR_API_KEY
+   ```
 
-```bash
-npm run build
-firebase deploy --only hosting
-```
+## Attribution & Disclaimer
+
+- Charting engine powered by [TradingView Lightweight Charts™](https://www.tradingview.com/lightweight-charts/) (Apache-2.0 License). Copyright © TradingView, Inc.
+- **Not financial advice**: MunkyCharts is provided for informational and educational purposes only. Market data may be delayed or incomplete, and nothing in this application constitutes financial, investment, or trading advice.
