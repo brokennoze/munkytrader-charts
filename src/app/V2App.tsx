@@ -24,6 +24,7 @@ import {
 } from '../store';
 import { ErrorBoundary } from './ErrorBoundary';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
+import { StatusBar } from './StatusBar';
 import { TopBar } from './TopBar';
 import { useLiveAlerts } from './useLiveAlerts';
 
@@ -324,23 +325,11 @@ function V2Workspace() {
         )}
       </div>
 
-      <footer
-        style={{
-          height: 24,
-          background: '#161a25',
-          borderTop: '1px solid #2a2e39',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '0 12px',
-          fontSize: 11,
-          color: '#787b86',
-          flexShrink: 0,
-        }}
-      >
-        <span>Charts powered by TradingView Lightweight Charts · Not financial advice</span>
-        <span>Press ? for shortcuts</span>
-      </footer>
+      <StatusBar
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onOpenAccount={() => setAccountModalOpen(true)}
+        onOpenLogin={() => setLoginModalOpen(true)}
+      />
 
       <IndicatorPickerModal
         open={indicatorModal.open}

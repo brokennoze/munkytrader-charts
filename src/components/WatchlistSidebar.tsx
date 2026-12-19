@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import type { WatchlistItem } from '../types/market';
 import { PaperTradingPanel } from './PaperTradingPanel';
-import { ResizeHandle, useResizablePane } from './ui';
+import { ContextMenu, ResizeHandle, useResizablePane } from './ui';
 import { NewsCalendarPanel } from './watchlist/NewsCalendarPanel';
 import { HIGH_IMPACT_EVENT_COUNT } from './watchlist/newsCalendarData';
 import { ScreenerTable } from './watchlist/ScreenerTable';
@@ -80,6 +80,7 @@ export const WatchlistSidebar: React.FC<WatchlistSidebarProps> = React.memo(
       }
       return 'watchlist';
     });
+    const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
 
     const { size: width, isResizing, onMouseDown: handleResizeMouseDown } = useResizablePane({
       storageKey: SIDEBAR_WIDTH_STORAGE_KEY,
@@ -240,64 +241,48 @@ export const WatchlistSidebar: React.FC<WatchlistSidebarProps> = React.memo(
     const canAddSymbol = normalizedQuery.length >= 2 && !activeSymbols.includes(normalizedQuery);
 
     return (
-      <aside className="watchlist-sidebar" style={{ width, minWidth: width, position: 'relative' }}>
+      <aside
+        className="watchlist-sidebar"
+        style={{ width, minWidth: width, position: 'relative' }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setContextMenu({ x: e.clientX, y: e.clientY });
+        }}
+      >
         <ResizeHandle
           ariaLabel="Resize watchlist sidebar"
           isResizing={isResizing}
           onMouseDown={handleResizeMouseDown}
         />
 
-        <div
-          role="tablist"
-          aria-label="Sidebar view"
-          style={{
-            display: 'flex',
-            borderBottom: '1px solid #2a2e39',
-            background: '#131722',
-            padding: '4px 6px 0',
-            gap: 4,
-            flexShrink: 0,
-          }}
-        >
-          {(
-            [
-              { id: 'watchlist', label: `Watchlist (${visibleItems.length})` },
-              { id: 'screener', label: 'Screener' },
-              {
-                id: 'news',
-                label:
-                  HIGH_IMPACT_EVENT_COUNT > 0
-                    ? `News & Cal (${HIGH_IMPACT_EVENT_COUNT})`
-                    : 'News & Cal',
-              },
-            ] as const
-          ).map((tab) => {
-            const isActive = sidebarTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setSidebarTab(tab.id)}
-                style={{
-                  flex: 1,
-                  padding: '6px 8px',
-                  fontSize: 11,
-                  fontWeight: isActive ? 600 : 500,
-                  color: isActive ? '#d1d4dc' : '#787b86',
-                  background: isActive ? '#1e222d' : 'transparent',
-                  border: 'none',
-                  borderBottom: isActive ? '2px solid #2962ff' : '2px solid transparent',
-                  borderRadius: '4px 4px 0 0',
-                  cursor: 'pointer',
-                }}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        <ContextMenu
+          open={contextMenu !== null}
+          x={contextMenu?.x ?? 0}
+          y={contextMenu?.y ?? 0}
+          ariaLabel="Sidebar view"
+          items={[
+            {
+              id: 'watchlist' as SidebarTab,
+              label: `Watchlist (${visibleItems.length})`,
+              checked: sidebarTab === 'watchlist',
+            },
+            {
+              id: 'screener' as SidebarTab,
+              label: 'Screener',
+              checked: sidebarTab === 'screener',
+            },
+            {
+              id: 'news' as SidebarTab,
+              label:
+                HIGH_IMPACT_EVENT_COUNT > 0
+                  ? `News & Cal (${HIGH_IMPACT_EVENT_COUNT})`
+                  : 'News & Cal',
+              checked: sidebarTab === 'news',
+            },
+          ]}
+          onSelect={(id) => setSidebarTab(id)}
+          onClose={() => setContextMenu(null)}
+        />
 
         {sidebarTab === 'screener' ? (
           <ScreenerTable
