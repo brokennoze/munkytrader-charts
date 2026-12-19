@@ -1,4 +1,5 @@
-import { Eye, EyeOff, Layers, Lock, Trash2, Unlock, X } from 'lucide-react';
+import { Eye, EyeOff, Layers, Lock, Trash2, Unlock } from 'lucide-react';
+import { Button, Panel, PanelHeader } from '../../components/ui';
 import type { Drawing, DrawingPatch } from '../../domain/drawings';
 
 export interface ObjectTreePanelProps {
@@ -10,18 +11,6 @@ export interface ObjectTreePanelProps {
   onDelete: (id: string) => void;
   onClose: () => void;
 }
-
-const iconBtnStyle: React.CSSProperties = {
-  background: 'transparent',
-  border: 'none',
-  color: '#868d9d',
-  cursor: 'pointer',
-  padding: 3,
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  borderRadius: 3,
-};
 
 /** Panel listing all drawings on the active symbol with select, visibility, lock, and delete controls. */
 export function ObjectTreePanel({
@@ -36,46 +25,27 @@ export function ObjectTreePanel({
   const ordered = [...drawings].sort((a, b) => b.zIndex - a.zIndex);
 
   return (
-    <aside
+    <Panel
+      bordered={false}
+      role="complementary"
       aria-label="Object tree"
-      style={{
-        width: 240,
-        background: '#1e222d',
-        borderRight: '1px solid #2a2e39',
-        display: 'flex',
-        flexDirection: 'column',
-        color: '#d1d4dc',
-        fontSize: 12,
-        flexShrink: 0,
-      }}
+      className="w-60 shrink-0 border-r border-[#2a2e39] text-xs"
     >
-      <div
-        style={{
-          padding: '9px 10px',
-          borderBottom: '1px solid #2a2e39',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          fontWeight: 600,
-        }}
-      >
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <Layers size={14} />
-          Objects · {symbol}
-        </span>
-        <button
-          type="button"
-          aria-label="Close object tree"
-          onClick={onClose}
-          style={iconBtnStyle}
-        >
-          <X size={14} />
-        </button>
-      </div>
+      <PanelHeader
+        title={
+          <span className="inline-flex items-center gap-1.5">
+            <Layers size={14} />
+            Objects · {symbol}
+          </span>
+        }
+        onClose={onClose}
+        closeLabel="Close object tree"
+        className="bg-transparent px-2.5 py-2"
+      />
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <div className="flex flex-1 flex-col gap-1 overflow-y-auto p-1.5">
         {ordered.length === 0 ? (
-          <div style={{ padding: 16, textAlign: 'center', color: '#787b86', fontSize: 12 }}>
+          <div className="p-4 text-center text-xs text-[#787b86]">
             No drawings on {symbol}.
           </div>
         ) : (
@@ -85,95 +55,59 @@ export function ObjectTreePanel({
             return (
               <div
                 key={d.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '5px 7px',
-                  borderRadius: 5,
-                  background: selected ? 'rgba(41, 98, 255, 0.2)' : '#131722',
-                  border: selected ? '1px solid #2962ff' : '1px solid #2a2e39',
-                  opacity: d.visible ? 1 : 0.5,
-                }}
+                className={`flex items-center gap-1.5 rounded border px-1.5 py-1 ${
+                  selected
+                    ? 'border-[#2962ff] bg-[#2962ff]/20'
+                    : 'border-[#2a2e39] bg-[#131722]'
+                } ${d.visible ? 'opacity-100' : 'opacity-50'}`}
               >
                 <button
                   type="button"
                   onClick={() => onSelect(d.id)}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    background: 'transparent',
-                    border: 'none',
-                    color: '#e0e3eb',
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    padding: 0,
-                    fontSize: 12,
-                  }}
+                  className="inline-flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-none bg-transparent p-0 text-left text-xs text-[#e0e3eb]"
                 >
                   <span
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: '50%',
-                      background: d.style.color,
-                      flexShrink: 0,
-                    }}
+                    style={{ background: d.style.color }}
+                    className="h-2 w-2 shrink-0 rounded-full"
                   />
-                  <span
-                    style={{
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      textTransform: 'capitalize',
-                    }}
-                  >
-                    {title}
-                  </span>
+                  <span className="truncate capitalize">{title}</span>
                 </button>
 
-                <button
-                  type="button"
+                <Button
+                  variant="icon"
                   aria-label={d.visible ? 'Hide drawing' : 'Show drawing'}
                   title={d.visible ? 'Hide' : 'Show'}
                   onClick={() => onUpdate(d.id, { visible: !d.visible })}
-                  style={iconBtnStyle}
+                  className="p-0.5"
                 >
                   {d.visible ? <Eye size={13} /> : <EyeOff size={13} />}
-                </button>
+                </Button>
 
-                <button
-                  type="button"
+                <Button
+                  variant="icon"
                   aria-label={d.locked ? 'Unlock drawing' : 'Lock drawing'}
                   title={d.locked ? 'Unlock' : 'Lock'}
                   onClick={() => onUpdate(d.id, { locked: !d.locked })}
-                  style={{ ...iconBtnStyle, color: d.locked ? '#ff9800' : '#868d9d' }}
+                  className={`p-0.5 ${d.locked ? 'text-[#ff9800]' : ''}`}
                 >
                   {d.locked ? <Lock size={13} /> : <Unlock size={13} />}
-                </button>
+                </Button>
 
-                <button
-                  type="button"
+                <Button
+                  variant="icon"
                   aria-label="Delete drawing"
                   title={d.locked ? 'Unlock before deleting' : 'Delete'}
                   disabled={d.locked}
                   onClick={() => onDelete(d.id)}
-                  style={{
-                    ...iconBtnStyle,
-                    color: d.locked ? '#4b5263' : '#ef5350',
-                    cursor: d.locked ? 'not-allowed' : 'pointer',
-                  }}
+                  className={`p-0.5 ${d.locked ? 'text-[#4b5263]' : 'text-[#ef5350]'}`}
                 >
                   <Trash2 size={13} />
-                </button>
+                </Button>
               </div>
             );
           })
         )}
       </div>
-    </aside>
+    </Panel>
   );
 }

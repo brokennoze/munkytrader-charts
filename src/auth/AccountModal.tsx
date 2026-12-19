@@ -1,60 +1,11 @@
-import { useEffect, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useState } from 'react';
+import { Button, Dialog, Input, StatusBadge } from '../components/ui';
 import { useAuth } from './useAuth.ts';
 
 interface AccountModalProps {
   open: boolean;
   onClose: () => void;
 }
-
-const backdropStyle: CSSProperties = {
-  position: 'fixed',
-  inset: 0,
-  zIndex: 1000,
-  backgroundColor: 'rgba(0, 0, 0, 0.7)',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  padding: 16,
-};
-
-const cardStyle: CSSProperties = {
-  width: '100%',
-  maxWidth: 460,
-  backgroundColor: '#1e222d',
-  border: '1px solid #2a2e39',
-  borderRadius: 10,
-  padding: 24,
-  color: '#d1d4dc',
-  boxShadow: '0 20px 50px rgba(0, 0, 0, 0.5)',
-};
-
-const sectionStyle: CSSProperties = {
-  padding: '14px 0',
-  borderTop: '1px solid #2a2e39',
-};
-
-const buttonStyle: CSSProperties = {
-  padding: '8px 14px',
-  borderRadius: 6,
-  border: '1px solid #363a45',
-  backgroundColor: '#2a2e39',
-  color: '#d1d4dc',
-  fontSize: 13,
-  fontWeight: 500,
-  cursor: 'pointer',
-};
-
-const dangerButtonStyle: CSSProperties = {
-  padding: '8px 14px',
-  borderRadius: 6,
-  border: '1px solid rgba(239, 83, 80, 0.6)',
-  backgroundColor: 'rgba(239, 83, 80, 0.15)',
-  color: '#ef5350',
-  fontSize: 13,
-  fontWeight: 600,
-  cursor: 'pointer',
-};
 
 function formatProvider(providerId: string): string {
   if (providerId === 'google.com') return 'Google';
@@ -79,16 +30,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
   const [confirmText, setConfirmText] = useState('');
   const [status, setStatus] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
-  if (!open || !user) return null;
+  if (!user) return null;
 
   const handleExport = async () => {
     setBusy(true);
@@ -115,7 +57,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
       const summary = await mergeGuestData();
       if (summary) {
         setStatus(
-          `Merged local data (${summary.mergedDrawingSymbols} symbol drawing sets, ${summary.mergedLayouts} layouts).`
+          `Merged local data (${summary.mergedDrawingSymbols} symbol drawing sets, ${summary.mergedLayouts} layouts).`,
         );
       }
     } finally {
@@ -148,209 +90,138 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
   };
 
   return (
-    <div style={backdropStyle} onClick={onClose} role="presentation">
-      <div
-        style={cardStyle}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="account-modal-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <h2 id="account-modal-title" style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>
-            Account
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close account dialog"
-            style={{ background: 'transparent', border: 'none', color: '#787b86', fontSize: 20, cursor: 'pointer' }}
-          >
-            ×
-          </button>
+    <Dialog open={open} onClose={onClose} title="Account" ariaLabel="Account" maxWidthClass="max-w-[460px]">
+      <div className="mb-3.5 grid gap-1.5 text-[13px]">
+        <div>
+          <span className="text-[#9598a1]">Email: </span>
+          <strong>{user.email ?? 'Unknown'}</strong>
         </div>
-
-        <div style={{ display: 'grid', gap: 6, marginBottom: 14, fontSize: 13 }}>
+        {user.displayName && (
           <div>
-            <span style={{ color: '#9598a1' }}>Email: </span>
-            <strong>{user.email ?? 'Unknown'}</strong>
-          </div>
-          {user.displayName && (
-            <div>
-              <span style={{ color: '#9598a1' }}>Name: </span>
-              <span>{user.displayName}</span>
-            </div>
-          )}
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 }}>
-            <span
-              style={{
-                padding: '2px 8px',
-                borderRadius: 999,
-                fontSize: 11,
-                backgroundColor: user.approved ? 'rgba(38, 166, 154, 0.16)' : 'rgba(255, 152, 0, 0.16)',
-                color: user.approved ? '#26a69a' : '#ffb74d',
-              }}
-            >
-              {user.approved ? 'Approved' : 'Pending approval'}
-            </span>
-            <span
-              style={{
-                padding: '2px 8px',
-                borderRadius: 999,
-                fontSize: 11,
-                backgroundColor: '#2a2e39',
-                color: '#d1d4dc',
-                textTransform: 'capitalize',
-              }}
-            >
-              {user.role}
-            </span>
-          </div>
-        </div>
-
-        {error && (
-          <div
-            role="alert"
-            style={{
-              padding: '10px 12px',
-              borderRadius: 6,
-              backgroundColor: 'rgba(239, 83, 80, 0.12)',
-              border: '1px solid rgba(239, 83, 80, 0.4)',
-              color: '#ef5350',
-              fontSize: 13,
-              marginBottom: 12,
-            }}
-          >
-            {error}
+            <span className="text-[#9598a1]">Name: </span>
+            <span>{user.displayName}</span>
           </div>
         )}
-
-        {status && (
-          <div
-            style={{
-              padding: '10px 12px',
-              borderRadius: 6,
-              backgroundColor: 'rgba(38, 166, 154, 0.14)',
-              border: '1px solid rgba(38, 166, 154, 0.4)',
-              color: '#26a69a',
-              fontSize: 13,
-              marginBottom: 12,
-            }}
+        <div className="mt-1 flex items-center gap-2">
+          <StatusBadge
+            color={user.approved ? '#26a69a' : '#ffb74d'}
+            background={user.approved ? 'rgba(38, 166, 154, 0.16)' : 'rgba(255, 152, 0, 0.16)'}
+            borderColor="transparent"
           >
-            {status}
-          </div>
-        )}
-
-        {pendingGuestMerge && (
-          <div
-            style={{
-              padding: 12,
-              borderRadius: 6,
-              backgroundColor: 'rgba(41, 98, 255, 0.12)',
-              border: '1px solid rgba(41, 98, 255, 0.4)',
-              marginBottom: 14,
-              fontSize: 13,
-            }}
+            {user.approved ? 'Approved' : 'Pending approval'}
+          </StatusBadge>
+          <StatusBadge
+            color="#d1d4dc"
+            background="#2a2e39"
+            borderColor="transparent"
+            style={{ textTransform: 'capitalize' }}
           >
-            <div style={{ marginBottom: 8 }}>Local guest drawings or settings were found on this device.</div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" onClick={() => void handleMerge()} disabled={busy} style={buttonStyle}>
-                Merge into account
-              </button>
-              <button type="button" onClick={dismissGuestMerge} disabled={busy} style={buttonStyle}>
-                Dismiss
-              </button>
-            </div>
-          </div>
-        )}
+            {user.role}
+          </StatusBadge>
+        </div>
+      </div>
 
-        <div style={sectionStyle}>
-          <div style={{ fontSize: 12, color: '#9598a1', marginBottom: 8 }}>Linked sign-in providers</div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {user.providerIds.length > 0 ? (
-              user.providerIds.map((pid) => (
-                <span
-                  key={pid}
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: 6,
-                    backgroundColor: '#131722',
-                    border: '1px solid #2a2e39',
-                    fontSize: 12,
-                  }}
-                >
-                  {formatProvider(pid)}
-                </span>
-              ))
-            ) : (
-              <span style={{ fontSize: 12, color: '#787b86' }}>None</span>
-            )}
+      {error && (
+        <div
+          role="alert"
+          className="mb-3 rounded-md border border-[#ef5350]/40 bg-[#ef5350]/12 px-3 py-2.5 text-[13px] text-[#ef5350]"
+        >
+          {error}
+        </div>
+      )}
+
+      {status && (
+        <div className="mb-3 rounded-md border border-[#26a69a]/40 bg-[#26a69a]/14 px-3 py-2.5 text-[13px] text-[#26a69a]">
+          {status}
+        </div>
+      )}
+
+      {pendingGuestMerge && (
+        <div className="mb-3.5 rounded-md border border-[#2962ff]/40 bg-[#2962ff]/12 p-3 text-[13px]">
+          <div className="mb-2">Local guest drawings or settings were found on this device.</div>
+          <div className="flex gap-2">
+            <Button onClick={() => void handleMerge()} disabled={busy} className="px-3.5 py-2 text-[13px]">
+              Merge into account
+            </Button>
+            <Button onClick={dismissGuestMerge} disabled={busy} className="px-3.5 py-2 text-[13px]">
+              Dismiss
+            </Button>
           </div>
         </div>
+      )}
 
-        <div style={{ ...sectionStyle, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <button type="button" onClick={() => void handleExport()} disabled={busy} style={buttonStyle}>
-            Export Data (JSON)
-          </button>
-          <button type="button" onClick={() => void handleSignOut()} disabled={busy} style={buttonStyle}>
-            Sign out
-          </button>
-        </div>
-
-        <div style={sectionStyle}>
-          {!confirmDeleteOpen ? (
-            <button
-              type="button"
-              onClick={() => setConfirmDeleteOpen(true)}
-              disabled={busy}
-              style={dangerButtonStyle}
-            >
-              Delete Account &amp; Data
-            </button>
+      <div className="border-t border-[#2a2e39] py-3.5">
+        <div className="mb-2 text-xs text-[#9598a1]">Linked sign-in providers</div>
+        <div className="flex flex-wrap gap-2">
+          {user.providerIds.length > 0 ? (
+            user.providerIds.map((pid) => (
+              <span
+                key={pid}
+                className="rounded-md border border-[#2a2e39] bg-[#131722] px-2.5 py-1 text-xs"
+              >
+                {formatProvider(pid)}
+              </span>
+            ))
           ) : (
-            <div style={{ display: 'grid', gap: 10 }}>
-              <div style={{ fontSize: 13, color: '#ef5350' }}>
-                This permanently deletes your Firestore data and Firebase account. Type <strong>DELETE</strong> to
-                confirm.
-              </div>
-              <input
-                type="text"
-                value={confirmText}
-                onChange={(e) => setConfirmText(e.target.value)}
-                placeholder="Type DELETE"
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 6,
-                  border: '1px solid rgba(239, 83, 80, 0.5)',
-                  backgroundColor: '#131722',
-                  color: '#d1d4dc',
-                  fontSize: 13,
-                }}
-              />
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  onClick={() => void handleDelete()}
-                  disabled={busy || confirmText !== 'DELETE'}
-                  style={{ ...dangerButtonStyle, opacity: busy || confirmText !== 'DELETE' ? 0.5 : 1 }}
-                >
-                  Confirm permanent deletion
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmDeleteOpen(false);
-                    setConfirmText('');
-                  }}
-                  style={buttonStyle}
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
+            <span className="text-xs text-[#787b86]">None</span>
           )}
         </div>
       </div>
-    </div>
+
+      <div className="flex items-center justify-between gap-2 border-t border-[#2a2e39] py-3.5">
+        <Button onClick={() => void handleExport()} disabled={busy} className="px-3.5 py-2 text-[13px]">
+          Export Data (JSON)
+        </Button>
+        <Button onClick={() => void handleSignOut()} disabled={busy} className="px-3.5 py-2 text-[13px]">
+          Sign out
+        </Button>
+      </div>
+
+      <div className="border-t border-[#2a2e39] pt-3.5">
+        {!confirmDeleteOpen ? (
+          <Button
+            variant="danger"
+            onClick={() => setConfirmDeleteOpen(true)}
+            disabled={busy}
+            className="px-3.5 py-2 text-[13px] font-semibold"
+          >
+            Delete Account &amp; Data
+          </Button>
+        ) : (
+          <div className="grid gap-2.5">
+            <div className="text-[13px] text-[#ef5350]">
+              This permanently deletes your Firestore data and Firebase account. Type{' '}
+              <strong>DELETE</strong> to confirm.
+            </div>
+            <Input
+              type="text"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              placeholder="Type DELETE"
+              className="border-[#ef5350]/50 px-2.5 py-2 text-[13px]"
+            />
+            <div className="flex gap-2">
+              <Button
+                variant="danger"
+                onClick={() => void handleDelete()}
+                disabled={busy || confirmText !== 'DELETE'}
+                className="px-3.5 py-2 text-[13px] font-semibold"
+              >
+                Confirm permanent deletion
+              </Button>
+              <Button
+                onClick={() => {
+                  setConfirmDeleteOpen(false);
+                  setConfirmText('');
+                }}
+                className="px-3.5 py-2 text-[13px]"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </Dialog>
   );
 }

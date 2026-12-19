@@ -1,13 +1,6 @@
-import {
-  Activity,
-  Bell,
-  Code2,
-  HelpCircle,
-  LogIn,
-  PanelRightOpen,
-  User,
-} from 'lucide-react';
+import { Activity, Bell, Code2, HelpCircle, LogIn, PanelRightOpen, User } from 'lucide-react';
 import { useAuth } from '../auth';
+import { Button, Select } from '../components/ui';
 import { TIMEFRAMES, type Timeframe } from '../data/timeframes';
 import { LayoutSelector } from '../features/layouts/LayoutSelector';
 
@@ -28,21 +21,12 @@ export interface TopBarProps {
   onOpenAccount: () => void;
 }
 
-function navBtnStyle(active = false): React.CSSProperties {
-  return {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 5,
-    padding: '5px 9px',
-    borderRadius: 5,
-    border: active ? '1px solid #2962ff' : '1px solid #2a2e39',
-    background: active ? 'rgba(41, 98, 255, 0.2)' : '#131722',
-    color: active ? '#ffffff' : '#d1d4dc',
-    fontSize: 12,
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-  };
-}
+const navBtnClass = (active = false) =>
+  `inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 text-xs ${
+    active
+      ? 'border-[#2962ff] bg-[#2962ff]/20 text-white'
+      : 'border-[#2a2e39] bg-[#131722] text-[#d1d4dc]'
+  }`;
 
 /** Desktop top navigation bar for the V2 workspace. */
 export function TopBar({
@@ -64,167 +48,102 @@ export function TopBar({
   const { mode, user } = useAuth();
 
   return (
-    <header
-      style={{
-        height: 44,
-        background: '#1e222d',
-        borderBottom: '1px solid #2a2e39',
-        display: 'flex',
-        alignItems: 'center',
-        padding: '0 10px',
-        gap: 8,
-        flexShrink: 0,
-        userSelect: 'none',
-      }}
-    >
-      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, marginRight: 4 }}>
-        <img
-          src="/favicon.jpg"
-          alt="MunkyCharts"
-          style={{ width: 22, height: 22, borderRadius: 5, objectFit: 'cover' }}
-        />
-        <span style={{ fontWeight: 700, fontSize: 14, color: '#f0f3fa', letterSpacing: 0.2 }}>
-          MunkyCharts
-        </span>
+    <header className="flex h-11 shrink-0 select-none items-center gap-2 border-b border-[#2a2e39] bg-[#1e222d] px-2.5">
+      <div className="mr-1 inline-flex items-center gap-1.5">
+        <img src="/favicon.jpg" alt="MunkyCharts" className="h-[22px] w-[22px] rounded object-cover" />
+        <span className="text-sm font-bold tracking-wide text-[#f0f3fa]">MunkyCharts</span>
       </div>
 
-      <div
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '3px 8px',
-          borderRadius: 5,
-          background: '#131722',
-          border: '1px solid #2a2e39',
-          fontSize: 12,
-        }}
-      >
-        <strong style={{ color: '#f0f3fa' }}>{symbol}</strong>
-        <span style={{ color: '#363a45' }}>|</span>
-        <select
+      <div className="inline-flex items-center gap-1.5 rounded border border-[#2a2e39] bg-[#131722] px-2 py-0.5 text-xs">
+        <strong className="text-[#f0f3fa]">{symbol}</strong>
+        <span className="text-[#363a45]">|</span>
+        <Select
           aria-label="Active pane timeframe"
           value={timeframe}
           onChange={(e) => onTimeframeChange(e.target.value as Timeframe)}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            color: '#5b9cf6',
-            fontWeight: 600,
-            fontSize: 12,
-            cursor: 'pointer',
-            outline: 'none',
-          }}
+          className="border-none bg-transparent px-0 py-0 font-semibold text-[#5b9cf6]"
         >
           {TIMEFRAMES.map((tf) => (
-            <option key={tf} value={tf} style={{ background: '#1e222d', color: '#d1d4dc' }}>
+            <option key={tf} value={tf} className="bg-[#1e222d] text-[#d1d4dc]">
               {tf.toUpperCase()}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
 
       <LayoutSelector />
 
-      <button type="button" onClick={onOpenIndicators} style={navBtnStyle(false)}>
+      <Button onClick={onOpenIndicators} className={navBtnClass(false)}>
         <Activity size={14} />
         <span>Indicators</span>
-      </button>
+      </Button>
 
-      <button
-        type="button"
-        onClick={onToggleAlerts}
-        aria-pressed={alertsOpen}
-        style={navBtnStyle(alertsOpen)}
-      >
+      <Button onClick={onToggleAlerts} aria-pressed={alertsOpen} className={navBtnClass(alertsOpen)}>
         <Bell size={14} />
         <span>Alerts</span>
         {activeAlertCount > 0 && (
-          <span
-            style={{
-              background: '#2962ff',
-              color: '#fff',
-              borderRadius: 999,
-              padding: '0 5px',
-              fontSize: 10,
-              fontWeight: 700,
-              lineHeight: '15px',
-            }}
-          >
+          <span className="rounded-full bg-[#2962ff] px-1.5 text-[10px] font-bold leading-[15px] text-white">
             {activeAlertCount}
           </span>
         )}
-      </button>
+      </Button>
 
-      <button
-        type="button"
+      <Button
         onClick={onToggleScriptDrawer}
         aria-pressed={scriptDrawerOpen}
-        style={navBtnStyle(scriptDrawerOpen)}
+        className={navBtnClass(scriptDrawerOpen)}
       >
         <Code2 size={14} />
         <span>Script Editor</span>
-      </button>
+      </Button>
 
-      <div style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <div className="ml-auto inline-flex items-center gap-1.5">
         {!watchlistOpen && (
-          <button
-            type="button"
+          <Button
             aria-label="Show watchlist"
             title="Show watchlist"
             onClick={onOpenWatchlist}
-            style={navBtnStyle(false)}
+            className={navBtnClass(false)}
           >
             <PanelRightOpen size={14} />
-          </button>
+          </Button>
         )}
 
-        <button
-          type="button"
+        <Button
           aria-label="Keyboard shortcuts (?)"
           title="Keyboard shortcuts (?)"
           onClick={onOpenShortcuts}
-          style={navBtnStyle(false)}
+          className={navBtnClass(false)}
         >
           <HelpCircle size={14} />
-        </button>
+        </Button>
 
         {mode === 'signed-in' && user ? (
-          <button
-            type="button"
+          <Button
             aria-label="Account"
             onClick={onOpenAccount}
-            style={{
-              ...navBtnStyle(false),
-              padding: '4px 9px',
-            }}
+            className={navBtnClass(false)}
           >
             {user.photoURL ? (
               <img
                 src={user.photoURL}
                 alt={user.displayName ?? 'Account'}
-                style={{ width: 18, height: 18, borderRadius: '50%' }}
+                className="h-[18px] w-[18px] rounded-full"
               />
             ) : (
               <User size={14} />
             )}
             <span>{user.displayName ?? user.email ?? 'Account'}</span>
-          </button>
+          </Button>
         ) : (
-          <button
-            type="button"
+          <Button
+            variant="primary"
             onClick={onOpenLogin}
-            style={{
-              ...navBtnStyle(false),
-              background: '#2962ff',
-              borderColor: '#2962ff',
-              color: '#ffffff',
-              fontWeight: 600,
-            }}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 text-xs font-semibold"
           >
             <LogIn size={14} />
             <span>Sign in</span>
-          </button>
+          </Button>
         )}
       </div>
     </header>
