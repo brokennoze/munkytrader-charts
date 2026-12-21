@@ -93,10 +93,17 @@ export class LightweightChartAdapter implements ChartAdapter {
     );
   }
 
+  private resetPriceScales(): void {
+    this.series.priceScale().applyOptions({ autoScale: true });
+    this.chart.priceScale('right').applyOptions({ autoScale: true });
+    this.volume.priceScale().applyOptions({ autoScale: true });
+  }
+
   setCandles(candles: readonly Candle[]): void {
     this.candles = [...candles].sort((a, b) => a.time - b.time);
     this.times = this.candles.map((c) => c.time);
     this.pushData();
+    this.resetPriceScales();
     this.chart.timeScale().fitContent();
   }
 
@@ -151,6 +158,7 @@ export class LightweightChartAdapter implements ChartAdapter {
     return this.candles;
   }
   fitContent(): void {
+    this.resetPriceScales();
     this.chart.timeScale().fitContent();
   }
   scrollToRealTime(): void {

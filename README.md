@@ -35,6 +35,8 @@ npm run dev
 | `npm test` | Run client Vitest unit tests (`src/`) |
 | `npm run build` | Type-check (`tsc -b`) and build production bundle into `dist/` |
 | `npm run preview` | Preview the built `dist/` bundle locally |
+| `npm run storybook` | Launch Storybook component workbench on port 6006 |
+| `npm run build-storybook` | Build static Storybook site into `storybook-static/` |
 | `npm --prefix functions test` | Run Cloud Functions unit tests |
 | `npm --prefix functions run build` | Compile Cloud Functions (`functions/lib/`) |
 

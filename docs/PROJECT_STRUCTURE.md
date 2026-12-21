@@ -85,7 +85,7 @@ Build panels, modals, and forms from shared primitives instead of repeating raw 
 | Layout & Surfaces | `Panel`, `PanelHeader`, `SectionHeading`, `Dialog`, `ScrollArea`, `ResizeHandle` (+ `useResizablePane`) |
 | Feedback & Display | `StatusBadge`, `StatusDot`, `Sparkline`, `Kbd`, `ShortcutRow` |
 
-**Styling rule:** Prefer **Tailwind CSS v4** utility classes over large inline `style={{ ... }}` objects. Reserve inline `style` strictly for dynamic runtime values (e.g., user-selected swatch hex colors, dynamic pixel heights, or popup coordinates).
+**Styling rule (`*.tailwind.ts` pattern):** Separate design/variant definitions from component logic. Place Tailwind class strings and variant maps in a colocated `<Component>.tailwind.ts` file (e.g., `Button.tailwind.ts`, `Panel.tailwind.ts`, `Dialog.tailwind.ts`) and compose them in `<Component>.tsx` using `cn()` from `src/components/ui/cn.ts`. Prefer Tailwind CSS v4 utility classes over inline `style={{ ... }}` objects; reserve inline `style` strictly for dynamic runtime values (e.g., user-selected swatch hex colors, dynamic pixel heights, or popup coordinates).
 
 ### 4. Built-in & Scripted Indicators Pipeline
 Both built-in and custom scripted indicators live inside each pane's `indicators: IndicatorConfig[]` array (`src/storage/schemas.ts`):

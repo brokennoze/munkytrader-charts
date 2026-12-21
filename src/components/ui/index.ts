@@ -2,6 +2,7 @@ export { Button, ToolbarButton } from './Button';
 export type { ButtonProps, ButtonVariant, ToolbarButtonProps } from './Button';
 export { Checkbox } from './Checkbox';
 export type { CheckboxProps } from './Checkbox';
+export { cn } from './cn';
 export { ContextMenu } from './ContextMenu';
 export type { ContextMenuItem, ContextMenuProps } from './ContextMenu';
 export { Dialog } from './Dialog';

@@ -1,5 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import { Check } from 'lucide-react';
+import { cn } from './cn';
+import {
+  contextMenuCheckIconClass,
+  contextMenuContainerClass,
+  contextMenuItemBaseClass,
+  contextMenuItemCheckedClass,
+  contextMenuItemDefaultClass,
+} from './ContextMenu.tailwind';
 
 export interface ContextMenuItem<T extends string = string> {
   id: T;
@@ -62,7 +70,7 @@ export function ContextMenu<T extends string = string>({
       role="menu"
       aria-label={ariaLabel}
       style={{ left: clampedX, top: clampedY }}
-      className="fixed z-[9999] flex min-w-[180px] flex-col gap-0.5 rounded-md border border-[#2a2e39] bg-[#1e222d] p-1 shadow-2xl"
+      className={contextMenuContainerClass}
     >
       {items.map((item) => (
         <button
@@ -75,14 +83,13 @@ export function ContextMenu<T extends string = string>({
             onSelect(item.id);
             onClose();
           }}
-          className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded px-2.5 py-1.5 text-left text-xs transition-colors disabled:cursor-default disabled:opacity-40 ${
-            item.checked
-              ? 'bg-[#2962ff]/20 font-semibold text-[#f0f3fa]'
-              : 'bg-transparent text-[#d1d4dc] hover:bg-[#2a2e39]'
-          }`}
+          className={cn(
+            contextMenuItemBaseClass,
+            item.checked ? contextMenuItemCheckedClass : contextMenuItemDefaultClass,
+          )}
         >
           <span>{item.label}</span>
-          {item.checked && <Check size={13} className="shrink-0 text-[#5b9cf6]" />}
+          {item.checked && <Check size={13} className={contextMenuCheckIconClass} />}
         </button>
       ))}
     </div>

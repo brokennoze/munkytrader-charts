@@ -14,8 +14,30 @@
     height: 100%;
     background: #131722;
     color: #d1d4dc;
+    color-scheme: dark;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     overflow: hidden;
+  }
+
+  /* Match native numeric input spin buttons to the dark theme */
+  input[type='number'] {
+    color-scheme: dark;
+    font-variant-numeric: tabular-nums;
+  }
+
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    opacity: 0.35;
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+    filter: brightness(0.95);
+  }
+
+  input[type='number']:hover::-webkit-inner-spin-button,
+  input[type='number']:focus::-webkit-inner-spin-button,
+  input[type='number']:hover::-webkit-outer-spin-button,
+  input[type='number']:focus::-webkit-outer-spin-button {
+    opacity: 0.9;
   }
 
   /* Subtle dark scrollbar defaults across the entire app */

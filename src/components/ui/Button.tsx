@@ -1,27 +1,33 @@
 import React from 'react';
+import {
+  buttonActiveClass,
+  buttonBaseClass,
+  buttonVariantClasses,
+  toolbarButtonActiveClass,
+  toolbarButtonBaseClass,
+  type ButtonVariant,
+} from './Button.tailwind';
+import { cn } from './cn';
 
-export type ButtonVariant = 'default' | 'primary' | 'ghost' | 'danger' | 'icon';
+export type { ButtonVariant };
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   active?: boolean;
 }
 
-const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  default: 'border border-[#2a2e39] bg-[#1e222d] text-[#d1d4dc] hover:bg-[#2a2e39]',
-  primary: 'border border-[#2962ff] bg-[#2962ff] text-white hover:bg-[#1e53e5]',
-  ghost: 'border border-transparent bg-transparent text-[#787b86] hover:bg-[#2a2e39] hover:text-[#f0f3fa]',
-  danger: 'border border-[#ef5350]/40 bg-[#ef5350]/15 text-[#ef5350] hover:bg-[#ef5350]/25',
-  icon: 'inline-flex items-center justify-center border-none bg-transparent p-1 text-[#787b86] hover:text-[#f0f3fa]',
-};
-
 /** Reusable themed button component. */
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ variant = 'default', active = false, className = '', type = 'button', ...rest }, ref) => (
+  ({ variant = 'default', active = false, className, type = 'button', ...rest }, ref) => (
     <button
       ref={ref}
       type={type}
-      className={`cursor-pointer rounded text-xs font-medium transition-colors disabled:cursor-default disabled:opacity-50 ${VARIANT_CLASSES[variant]} ${active ? 'ring-1 ring-[#2962ff]' : ''} ${className}`}
+      className={cn(
+        buttonBaseClass,
+        buttonVariantClasses[variant],
+        active && buttonActiveClass,
+        className,
+      )}
       {...rest}
     />
   ),
@@ -35,11 +41,11 @@ export interface ToolbarButtonProps extends React.ButtonHTMLAttributes<HTMLButto
 
 /** Compact icon button tailored for vertical/horizontal toolbars. */
 export const ToolbarButton = React.forwardRef<HTMLButtonElement, ToolbarButtonProps>(
-  ({ active = false, className = '', type = 'button', ...rest }, ref) => (
+  ({ active = false, className, type = 'button', ...rest }, ref) => (
     <button
       ref={ref}
       type={type}
-      className={`drawing-tool-btn ${active ? 'active' : ''} ${className}`}
+      className={cn(toolbarButtonBaseClass, active && toolbarButtonActiveClass, className)}
       {...rest}
     />
   ),

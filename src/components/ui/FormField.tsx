@@ -1,12 +1,16 @@
 import React from 'react';
+import { cn } from './cn';
+import {
+  formFieldErrorClass,
+  formFieldHintClass,
+  formFieldWrapperClass,
+  labelBaseClass,
+} from './FormField.tailwind';
 
 export interface LabelProps extends React.LabelHTMLAttributes<HTMLLabelElement> {}
 
-export const Label: React.FC<LabelProps> = ({ className = '', ...rest }) => (
-  <label
-    className={`text-[11px] font-medium text-[#9ca3af] ${className}`}
-    {...rest}
-  />
+export const Label: React.FC<LabelProps> = ({ className, ...rest }) => (
+  <label className={cn(labelBaseClass, className)} {...rest} />
 );
 
 export interface FormFieldProps {
@@ -25,15 +29,15 @@ export const FormField: React.FC<FormFieldProps> = ({
   hint,
   error,
   children,
-  className = '',
+  className,
 }) => (
-  <div className={`flex flex-col gap-1 ${className}`}>
+  <div className={cn(formFieldWrapperClass, className)}>
     {label !== undefined && <Label htmlFor={htmlFor}>{label}</Label>}
     {children}
     {error ? (
-      <span className="text-[11px] text-[#ef5350]">{error}</span>
+      <span className={formFieldErrorClass}>{error}</span>
     ) : hint ? (
-      <span className="text-[11px] text-[#787b86]">{hint}</span>
+      <span className={formFieldHintClass}>{hint}</span>
     ) : null}
   </div>
 );

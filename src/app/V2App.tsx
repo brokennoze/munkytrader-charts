@@ -238,17 +238,7 @@ function V2Workspace() {
   const activeDrawings = drawingState?.drawings ?? [];
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        width: '100vw',
-        height: '100vh',
-        background: '#131722',
-        color: '#d1d4dc',
-        overflow: 'hidden',
-      }}
-    >
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#131722] text-[#d1d4dc]">
       <TopBar
         symbol={activeSymbol}
         timeframe={activeTimeframe}
@@ -274,7 +264,7 @@ function V2Workspace() {
         onSnooze={liveAlerts.snoozeBanner}
       />
 
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         <DrawingToolbar
           activeTool={activeTool}
           magnetMode={chartSettings.magnetMode}
@@ -316,7 +306,7 @@ function V2Workspace() {
           />
         )}
 
-        <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative' }}>
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <MultiChartGrid
             magnetMode={chartSettings.magnetMode}
             onActiveDrawingsController={handleActiveController}
@@ -404,26 +394,19 @@ function V2Workspace() {
         {alertsOpen && (
           <aside
             aria-label="Alerts sidebar"
-            style={{
-              width: 280,
-              borderLeft: '1px solid #2a2e39',
-              background: '#1e222d',
-              display: 'flex',
-              flexDirection: 'column',
-              flexShrink: 0,
-            }}
+            className="flex w-[280px] shrink-0 flex-col border-l border-[#2a2e39] bg-[#1e222d]"
           >
-            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '4px 6px 0' }}>
+            <div className="flex justify-end px-1.5 pt-1">
               <button
                 type="button"
                 aria-label="Close alerts panel"
                 onClick={() => setAlertsOpen(false)}
-                style={{ background: 'transparent', border: 'none', color: '#868d9d', cursor: 'pointer', padding: 2 }}
+                className="cursor-pointer border-none bg-transparent p-0.5 text-[#868d9d] hover:text-[#f0f3fa]"
               >
                 <X size={14} />
               </button>
             </div>
-            <div style={{ flex: 1, minHeight: 0 }}>
+            <div className="min-h-0 flex-1">
               <AlertsPanel
                 defaultSymbol={activeSymbol}
                 currentPrice={currentActivePrice}

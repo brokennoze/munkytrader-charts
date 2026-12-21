@@ -1,4 +1,13 @@
 import React from 'react';
+import { cn } from './cn';
+import {
+  segmentedButtonActiveClass,
+  segmentedButtonBaseClass,
+  segmentedButtonFullWidthClass,
+  segmentedButtonInactiveClass,
+  segmentedContainerClass,
+  segmentedContainerFullWidthClass,
+} from './SegmentedControl.tailwind';
 
 export interface SegmentedOption<T extends string> {
   value: T;
@@ -22,13 +31,17 @@ export function SegmentedControl<T extends string>({
   onChange,
   ariaLabel,
   fullWidth = false,
-  className = '',
+  className,
 }: SegmentedControlProps<T>) {
   return (
     <div
       role="group"
       aria-label={ariaLabel}
-      className={`inline-flex items-center gap-0.5 rounded border border-[#2a2e39] bg-[#1e222d] p-0.5 ${fullWidth ? 'w-full' : ''} ${className}`}
+      className={cn(
+        segmentedContainerClass,
+        fullWidth && segmentedContainerFullWidthClass,
+        className,
+      )}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -39,13 +52,11 @@ export function SegmentedControl<T extends string>({
             title={opt.title}
             aria-pressed={active}
             onClick={() => onChange(opt.value)}
-            className={`cursor-pointer whitespace-nowrap rounded px-2 py-0.5 text-[10px] transition-colors ${
-              fullWidth ? 'flex-1' : ''
-            } ${
-              active
-                ? 'bg-[#2a2e39] font-semibold text-[#d1d4dc]'
-                : 'bg-transparent font-medium text-[#787b86] hover:text-[#d1d4dc]'
-            }`}
+            className={cn(
+              segmentedButtonBaseClass,
+              fullWidth && segmentedButtonFullWidthClass,
+              active ? segmentedButtonActiveClass : segmentedButtonInactiveClass,
+            )}
           >
             {opt.label}
           </button>

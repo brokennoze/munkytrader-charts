@@ -1,25 +1,21 @@
 import React from 'react';
+import { cn } from './cn';
+import { statusBadgeClass, statusDotClass } from './StatusBadge.tailwind';
 
 export interface StatusDotProps {
   color: string;
   boxShadow?: string;
   size?: number;
   title?: string;
+  className?: string;
 }
 
 export const StatusDot: React.FC<StatusDotProps> = React.memo(
-  ({ color, boxShadow, size = 6, title }) => (
+  ({ color, boxShadow, size = 6, title, className }) => (
     <span
       title={title}
-      style={{
-        width: size,
-        height: size,
-        borderRadius: '50%',
-        backgroundColor: color,
-        boxShadow,
-        display: 'inline-block',
-        flexShrink: 0,
-      }}
+      className={cn(statusDotClass, className)}
+      style={{ width: size, height: size, backgroundColor: color, boxShadow }}
     />
   ),
 );
@@ -32,6 +28,7 @@ export interface StatusBadgeProps {
   background?: string;
   borderColor?: string;
   title?: string;
+  className?: string;
   style?: React.CSSProperties;
 }
 
@@ -42,25 +39,13 @@ export const StatusBadge: React.FC<StatusBadgeProps> = React.memo(
     background = '#1e222d',
     borderColor = '#2a2e39',
     title,
+    className,
     style,
   }) => (
     <span
       title={title}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 4,
-        padding: '2px 6px',
-        borderRadius: 999,
-        background,
-        border: `1px solid ${borderColor}`,
-        fontSize: 10,
-        fontWeight: 600,
-        color,
-        flexShrink: 0,
-        whiteSpace: 'nowrap',
-        ...style,
-      }}
+      className={cn(statusBadgeClass, className)}
+      style={{ background, borderColor, color, ...style }}
     >
       {children}
     </span>
