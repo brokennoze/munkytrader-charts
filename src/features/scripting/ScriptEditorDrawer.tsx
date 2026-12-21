@@ -8,6 +8,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { BeforeMount } from '@monaco-editor/react';
 import {
   SCRIPT_API_DTS,
@@ -21,6 +22,7 @@ import {
 import { ScriptRunner } from './ScriptRunner';
 import { ScriptDrawerToolbar } from './ScriptDrawerToolbar';
 import { ScriptOutputPanel, type OutputTab } from './ScriptOutputPanel';
+import { usePopoutWindow } from './usePopoutWindow';
 
 const MonacoEditor = lazy(() => import('@monaco-editor/react'));
 
@@ -71,6 +73,18 @@ export function ScriptEditorDrawer({
 
   const runnerRef = useRef<ScriptRunner | null>(null);
   const dragRef = useRef<{ startY: number; startHeight: number } | null>(null);
+  const popout = usePopoutWindow({
+    title: 'MunkyCharts — Script Editor',
+    windowName: 'munkycharts-script-editor',
+    width: 1060,
+    height: 680,
+  });
+
+  useEffect(() => {
+    if (!open && popout.isPoppedOut) {
+      popout.closePopout();
+    }
+  }, [open, popout]);
 
   useEffect(() => {
     const runner = new ScriptRunner();
@@ -206,56 +220,62 @@ export function ScriptEditorDrawer({
     }
   }, []);
 
+  const handleClose = useCallback(() => {
+    popout.closePopout();
+    onClose();
+  }, [onClose, popout]);
+
+  const handleTogglePopout = useCallback(() => {
+    if (popout.isPoppedOut) popout.closePopout();
+    else popout.openPopout();
+  }, [popout]);
+
   if (!open || !activeScript) return null;
 
   const isDirty = drafts[activeScript.id] !== undefined && drafts[activeScript.id] !== activeScript.code;
 
-  return (
+  const editorContent = (
     <section
       aria-label="TypeScript Script Editor"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        height,
-        background: '#131722',
-        borderTop: '1px solid #2a2e39',
-        color: '#d1d4dc',
-      }}
+      className={`flex flex-col bg-[#131722] text-[#d1d4dc] ${
+        popout.isPoppedOut ? 'h-full w-full' : 'border-t border-[#2a2e39]'
+      }`}
+      style={popout.isPoppedOut ? undefined : { height }}
     >
-      <div
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Resize script editor"
-        onPointerDown={handleResizePointerDown}
-        onPointerMove={handleResizePointerMove}
-        onPointerUp={handleResizePointerUp}
-        style={{
-          height: 6,
-          cursor: 'ns-resize',
-          background: '#1e222d',
-          borderBottom: '1px solid #2a2e39',
-        }}
-      />
+      {!popout.isPoppedOut && (
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize script editor"
+          onPointerDown={handleResizePointerDown}
+          onPointerMove={handleResizePointerMove}
+          onPointerUp={handleResizePointerUp}
+          className="h-1.5 cursor-ns-resize border-b border-[#2a2e39] bg-[#1e222d]"
+        />
+      )}
 
       <ScriptDrawerToolbar
         scripts={scripts}
         activeScript={activeScript}
         isDirty={isDirty}
         isRunning={isRunning}
+        isPoppedOut={popout.isPoppedOut}
+        popoutBlocked={popout.blocked}
         onSelectScript={setActiveId}
         onDeleteScript={handleDelete}
         onNewScript={handleNewScript}
         onLoadPreset={handleLoadPreset}
         onSave={handleSave}
         onRun={() => void handleRun()}
-        onClose={onClose}
+        onTogglePopout={handleTogglePopout}
+        onClose={handleClose}
       />
 
-      <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
-        <div style={{ flex: 2, minWidth: 0, minHeight: 0 }}>
+      <div className="flex min-h-0 flex-1">
+        <div className="min-h-0 min-w-0 flex-[2]">
           <Suspense
             fallback={
-              <div style={{ padding: 16, color: '#787b86', fontSize: 12 }}>
+              <div className="p-4 text-xs text-[#787b86]">
                 Loading TypeScript editor...
               </div>
             }
@@ -280,7 +300,7 @@ export function ScriptEditorDrawer({
           </Suspense>
         </div>
 
-        <div style={{ flex: 1, minWidth: 240, maxWidth: 420, minHeight: 0 }}>
+        <div className="min-h-0 min-w-[240px] max-w-[420px] flex-1">
           <ScriptOutputPanel
             activeTab={outputTab}
             onSelectTab={setOutputTab}
@@ -291,4 +311,10 @@ export function ScriptEditorDrawer({
       </div>
     </section>
   );
+
+  if (popout.container) {
+    return createPortal(editorContent, popout.container);
+  }
+
+  return editorContent;
 }

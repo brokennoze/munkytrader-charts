@@ -10,12 +10,20 @@ export interface LayoutState {
 
   hydrateLayouts: () => Promise<void>;
   switchLayout: (layoutId: string) => Promise<void>;
+  overwriteLayout: (layoutId: string) => Promise<void>;
   createLayout: (name: string, base?: Partial<Omit<Layout, 'id' | 'name' | 'updatedAt'>>) => Promise<Layout>;
   renameLayout: (layoutId: string, name: string) => Promise<void>;
+  toggleLayoutFavorite: (layoutId: string) => Promise<void>;
+  setLayoutFavoriteColor: (layoutId: string, color: string) => Promise<void>;
+  setLayoutFavoriteEmoji: (layoutId: string, emoji: string | undefined) => Promise<void>;
   deleteLayout: (layoutId: string) => Promise<void>;
   setGrid: (grid: GridPreset) => Promise<void>;
   setActivePane: (paneId: string) => Promise<void>;
   updatePane: (paneId: string, patch: Partial<Omit<PaneConfig, 'id'>>) => Promise<void>;
+  applyIndicatorsToAllPanes: (sourcePaneId: string) => Promise<void>;
+  applyTimeframeToAllPanes: (sourcePaneId: string) => Promise<void>;
+  applySymbolToAllPanes: (sourcePaneId: string) => Promise<void>;
+  applyAppearanceToPanes: (sourcePaneId: string, scope: 'all' | 'left' | 'right') => Promise<void>;
   addPane: (pane?: Partial<Omit<PaneConfig, 'id'>>) => Promise<PaneConfig | null>;
   removePane: (paneId: string) => Promise<void>;
   resetLayouts: () => void;
@@ -64,6 +72,29 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
       await persist(get());
     },
 
+    overwriteLayout: async (layoutId) => {
+      const current = get().layouts.find((l) => l.id === get().activeLayoutId);
+      if (!current) return;
+      const now = Date.now();
+      const snapshotPanes = current.panes.map((p) => ({
+        ...p,
+        indicators: p.indicators.map((ind) => ({ ...ind, inputs: { ...ind.inputs } })),
+      }));
+      const layouts = get().layouts.map((l) =>
+        l.id === layoutId
+          ? {
+              ...l,
+              grid: current.grid,
+              panes: snapshotPanes,
+              activePaneId: current.activePaneId,
+              updatedAt: now,
+            }
+          : l,
+      );
+      set({ layouts });
+      await persist(get());
+    },
+
     createLayout: async (name, base) => {
       const now = Date.now();
       const id = `layout-${now}-${Math.random().toString(36).slice(2, 7)}`;
@@ -96,6 +127,30 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
       if (!trimmed) return;
       const layouts = get().layouts.map((l) =>
         l.id === layoutId ? { ...l, name: trimmed, updatedAt: Date.now() } : l
+      );
+      set({ layouts });
+      await persist(get());
+    },
+
+    toggleLayoutFavorite: async (layoutId) => {
+      const layouts = get().layouts.map((l) =>
+        l.id === layoutId ? { ...l, favorite: !l.favorite, updatedAt: Date.now() } : l
+      );
+      set({ layouts });
+      await persist(get());
+    },
+
+    setLayoutFavoriteColor: async (layoutId, color) => {
+      const layouts = get().layouts.map((l) =>
+        l.id === layoutId ? { ...l, favoriteColor: color, updatedAt: Date.now() } : l
+      );
+      set({ layouts });
+      await persist(get());
+    },
+
+    setLayoutFavoriteEmoji: async (layoutId, emoji) => {
+      const layouts = get().layouts.map((l) =>
+        l.id === layoutId ? { ...l, favoriteEmoji: emoji || undefined, updatedAt: Date.now() } : l
       );
       set({ layouts });
       await persist(get());
@@ -134,6 +189,79 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
       const layouts = updateActiveLayout(get().layouts, get().activeLayoutId, (l) => ({
         ...l,
         panes: l.panes.map((p) => (p.id === paneId ? { ...p, ...patch } : p)),
+        updatedAt: Date.now(),
+      }));
+      set({ layouts });
+      await persist(get());
+    },
+
+    applyIndicatorsToAllPanes: async (sourcePaneId) => {
+      const active = get().layouts.find((l) => l.id === get().activeLayoutId);
+      const source = active?.panes.find((p) => p.id === sourcePaneId);
+      if (!active || !source) return;
+      const now = Date.now();
+      const layouts = updateActiveLayout(get().layouts, get().activeLayoutId, (l) => ({
+        ...l,
+        panes: l.panes.map((p) => {
+          if (p.id === sourcePaneId) return p;
+          return {
+            ...p,
+            indicators: source.indicators.map((ind, idx) => ({
+              ...ind,
+              inputs: { ...ind.inputs },
+              id: `ind-${now}-${p.id}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            })),
+          };
+        }),
+        updatedAt: now,
+      }));
+      set({ layouts });
+      await persist(get());
+    },
+
+    applyTimeframeToAllPanes: async (sourcePaneId) => {
+      const active = get().layouts.find((l) => l.id === get().activeLayoutId);
+      const source = active?.panes.find((p) => p.id === sourcePaneId);
+      if (!active || !source) return;
+      const layouts = updateActiveLayout(get().layouts, get().activeLayoutId, (l) => ({
+        ...l,
+        panes: l.panes.map((p) => (p.id === sourcePaneId ? p : { ...p, timeframe: source.timeframe })),
+        updatedAt: Date.now(),
+      }));
+      set({ layouts });
+      await persist(get());
+    },
+
+    applySymbolToAllPanes: async (sourcePaneId) => {
+      const active = get().layouts.find((l) => l.id === get().activeLayoutId);
+      const source = active?.panes.find((p) => p.id === sourcePaneId);
+      if (!active || !source) return;
+      const layouts = updateActiveLayout(get().layouts, get().activeLayoutId, (l) => ({
+        ...l,
+        panes: l.panes.map((p) => (p.id === sourcePaneId ? p : { ...p, symbol: source.symbol })),
+        updatedAt: Date.now(),
+      }));
+      set({ layouts });
+      await persist(get());
+    },
+
+    applyAppearanceToPanes: async (sourcePaneId, scope) => {
+      const active = get().layouts.find((l) => l.id === get().activeLayoutId);
+      if (!active) return;
+      const sourceIndex = active.panes.findIndex((p) => p.id === sourcePaneId);
+      if (sourceIndex < 0) return;
+      const source = active.panes[sourceIndex];
+      const appearance = source.appearance ? { ...source.appearance } : undefined;
+      const targetIndex =
+        scope === 'left' ? sourceIndex - 1 : scope === 'right' ? sourceIndex + 1 : -1;
+      if (scope !== 'all' && (targetIndex < 0 || targetIndex >= active.panes.length)) return;
+
+      const layouts = updateActiveLayout(get().layouts, get().activeLayoutId, (l) => ({
+        ...l,
+        panes: l.panes.map((p, idx) => {
+          if (scope === 'all') return idx === sourceIndex ? p : { ...p, appearance: appearance ? { ...appearance } : undefined };
+          return idx === targetIndex ? { ...p, appearance: appearance ? { ...appearance } : undefined } : p;
+        }),
         updatedAt: Date.now(),
       }));
       set({ layouts });

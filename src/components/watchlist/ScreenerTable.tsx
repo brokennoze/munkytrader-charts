@@ -6,7 +6,7 @@ import { formatDetailPrice, getTechnicalRating, type StreamPriceEntry } from './
 type ScreenerSortKey = 'symbol' | 'price' | 'change' | 'volatility' | 'rating';
 
 export interface ScreenerTableProps {
-  title: string;
+  title?: string;
   items: WatchlistItem[];
   streamPrices: Record<string, StreamPriceEntry>;
   activeSymbol: string;
@@ -59,11 +59,13 @@ export const ScreenerTable: React.FC<ScreenerTableProps> = React.memo(
 
     return (
       <div className="flex flex-1 flex-col overflow-auto">
-        <PanelHeader
-          title={title}
-          actions={<span className="text-[10px] font-medium text-[#787b86]">{items.length} symbols</span>}
-          className="px-2.5 py-2 text-[11px]"
-        />
+        {title && (
+          <PanelHeader
+            title={title}
+            actions={<span className="text-[10px] font-medium text-[#787b86]">{items.length} symbols</span>}
+            className="px-2.5 py-2 text-[11px]"
+          />
+        )}
         <table className="w-full border-collapse text-[11px] text-[#d1d4dc]">
           <thead>
             <tr className="border-b border-[#2a2e39] bg-[#131722] text-[10px] uppercase tracking-wide text-[#787b86]">

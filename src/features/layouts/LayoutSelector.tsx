@@ -1,30 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
-import { Columns2, Grid2x2, LayoutGrid, Plus, Rows2, Square, Trash2 } from 'lucide-react';
-import type { GridPreset } from '../../storage/schemas';
+import { Check, LayoutGrid, Pencil, Plus, Save, Star, Trash2 } from 'lucide-react';
+import { Button, FavoritePill, Input, SectionHeading } from '../../components/ui';
 import { selectActiveLayout, useLayoutStore } from '../../store';
 import { gridPaneCount } from './layoutHelpers';
 
-const PRESETS: readonly { grid: GridPreset; label: string; icon: React.ReactNode }[] = [
-  { grid: '1x1', label: '1 × 1', icon: <Square size={14} /> },
-  { grid: '1x2', label: '2 Columns', icon: <Columns2 size={14} /> },
-  { grid: '2x1', label: '2 Rows', icon: <Rows2 size={14} /> },
-  { grid: '2x2', label: '2 × 2 Grid', icon: <Grid2x2 size={14} /> },
-];
-
-const FALLBACK_SYMBOLS = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'XRP-USD'] as const;
-
-/** Top-bar dropdown for switching grid presets and saving/loading named layouts. */
+/** Top-bar dropdown for explicitly loading, saving, overwriting, renaming, and favoriting Layout Templates. */
 export function LayoutSelector() {
   const layouts = useLayoutStore((s) => s.layouts);
   const activeLayout = useLayoutStore(selectActiveLayout);
-  const setGrid = useLayoutStore((s) => s.setGrid);
-  const addPane = useLayoutStore((s) => s.addPane);
   const switchLayout = useLayoutStore((s) => s.switchLayout);
+  const overwriteLayout = useLayoutStore((s) => s.overwriteLayout);
   const createLayout = useLayoutStore((s) => s.createLayout);
+  const renameLayout = useLayoutStore((s) => s.renameLayout);
+  const toggleLayoutFavorite = useLayoutStore((s) => s.toggleLayoutFavorite);
+  const setLayoutFavoriteColor = useLayoutStore((s) => s.setLayoutFavoriteColor);
+  const setLayoutFavoriteEmoji = useLayoutStore((s) => s.setLayoutFavoriteEmoji);
   const deleteLayout = useLayoutStore((s) => s.deleteLayout);
 
   const [open, setOpen] = useState(false);
   const [newName, setNewName] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState('');
+  const [savedNoticeId, setSavedNoticeId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -32,10 +29,14 @@ export function LayoutSelector() {
     const onPointerDown = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
+        setEditingId(null);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setOpen(false);
+        setEditingId(null);
+      }
     };
     window.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKey);
@@ -47,158 +48,170 @@ export function LayoutSelector() {
 
   if (!activeLayout) return null;
 
-  const handleSelectGrid = async (grid: GridPreset) => {
-    const needed = gridPaneCount(grid);
-    const currentCount = activeLayout.panes.length;
-    for (let i = currentCount; i < needed; i++) {
-      await addPane({ symbol: FALLBACK_SYMBOLS[i % FALLBACK_SYMBOLS.length] ?? 'BTC-USD', timeframe: '1h' });
-    }
-    await setGrid(grid);
-    setOpen(false);
-  };
-
   const handleSaveAsNew = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newName.trim();
     if (!trimmed) return;
     await createLayout(trimmed, {
       grid: activeLayout.grid,
-      panes: activeLayout.panes.map((p) => ({ ...p, indicators: [...p.indicators] })),
+      panes: activeLayout.panes.map((p) => ({
+        ...p,
+        indicators: p.indicators.map((ind) => ({ ...ind, inputs: { ...ind.inputs } })),
+      })),
       activePaneId: activeLayout.activePaneId,
     });
     setNewName('');
     setOpen(false);
   };
 
+  const handleOverwrite = async (id: string) => {
+    await overwriteLayout(id);
+    setSavedNoticeId(id);
+    window.setTimeout(() => {
+      setSavedNoticeId((curr) => (curr === id ? null : curr));
+    }, 1200);
+  };
+
+  const commitRename = (id: string) => {
+    const trimmed = draftName.trim();
+    if (trimmed) void renameLayout(id, trimmed);
+    setEditingId(null);
+  };
+
+  const favorites = layouts.filter((l) => l.favorite);
+
   return (
-    <div ref={containerRef} style={{ position: 'relative' }}>
-      <button
-        type="button"
+    <div ref={containerRef} className="relative flex items-center gap-1.5">
+      <Button
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="Layouts and grid presets"
+        aria-label="Layout Templates"
+        title="Layout Templates"
         onClick={() => setOpen((v) => !v)}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '5px 10px',
-          borderRadius: 5,
-          border: '1px solid #2a2e39',
-          background: open ? '#2a2e39' : '#131722',
-          color: '#d1d4dc',
-          fontSize: 12,
-          cursor: 'pointer',
-        }}
+        className={`inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 text-xs ${
+          open ? 'bg-[#2a2e39] text-white' : 'bg-[#131722] text-[#d1d4dc]'
+        }`}
       >
         <LayoutGrid size={14} />
-        <span>{activeLayout.name}</span>
-        <span style={{ color: '#868d9d', fontSize: 11 }}>({activeLayout.grid})</span>
-      </button>
+        <span>Layouts</span>
+      </Button>
+
+      {favorites.length > 0 && (
+        <div role="group" aria-label="Favorite layout templates" className="flex items-center gap-1">
+          {favorites.map((l) => (
+            <FavoritePill
+              key={l.id}
+              name={l.name}
+              color={l.favoriteColor}
+              emoji={l.favoriteEmoji}
+              onClick={() => void switchLayout(l.id)}
+              onColorChange={(c) => void setLayoutFavoriteColor(l.id, c)}
+              onEmojiChange={(em) => void setLayoutFavoriteEmoji(l.id, em)}
+              onRemoveFavorite={() => void toggleLayoutFavorite(l.id)}
+            />
+          ))}
+        </div>
+      )}
 
       {open && (
         <div
           role="menu"
-          style={{
-            position: 'absolute',
-            top: 'calc(100% + 6px)',
-            left: 0,
-            zIndex: 100,
-            width: 260,
-            background: '#1e222d',
-            border: '1px solid #2a2e39',
-            borderRadius: 8,
-            padding: 10,
-            boxShadow: '0 14px 36px rgba(0, 0, 0, 0.5)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 10,
-            color: '#d1d4dc',
-            fontSize: 12,
-          }}
+          aria-label="Layout Templates"
+          className="absolute right-0 top-[calc(100%+6px)] z-[100] flex w-[290px] flex-col gap-2.5 rounded-lg border border-[#2a2e39] bg-[#1e222d] p-2.5 text-xs text-[#d1d4dc] shadow-2xl"
         >
           <div>
-            <div style={{ fontSize: 11, color: '#868d9d', marginBottom: 6 }}>Grid Preset</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-              {PRESETS.map((p) => {
-                const active = activeLayout.grid === p.grid;
-                return (
-                  <button
-                    key={p.grid}
-                    type="button"
-                    onClick={() => void handleSelectGrid(p.grid)}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '6px 8px',
-                      borderRadius: 5,
-                      border: active ? '1px solid #2962ff' : '1px solid #2a2e39',
-                      background: active ? 'rgba(41, 98, 255, 0.2)' : '#131722',
-                      color: active ? '#ffffff' : '#d1d4dc',
-                      cursor: 'pointer',
-                      fontSize: 12,
-                    }}
-                  >
-                    {p.icon}
-                    {p.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div style={{ borderTop: '1px solid #2a2e39', paddingTop: 8 }}>
-            <div style={{ fontSize: 11, color: '#868d9d', marginBottom: 6 }}>Saved Layouts</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 140, overflowY: 'auto' }}>
+            <SectionHeading className="mb-1.5">Layout Templates</SectionHeading>
+            <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
               {layouts.map((l) => {
-                const isCurrent = l.id === activeLayout.id;
+                const isEditing = editingId === l.id;
+                const justSaved = savedNoticeId === l.id;
                 return (
                   <div
                     key={l.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '4px 6px',
-                      borderRadius: 4,
-                      background: isCurrent ? 'rgba(41, 98, 255, 0.16)' : 'transparent',
-                    }}
+                    className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-[#2a2e39]/60"
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void switchLayout(l.id);
-                        setOpen(false);
-                      }}
-                      style={{
-                        flex: 1,
-                        textAlign: 'left',
-                        background: 'transparent',
-                        border: 'none',
-                        color: isCurrent ? '#ffffff' : '#d1d4dc',
-                        cursor: 'pointer',
-                        fontSize: 12,
-                        padding: 0,
-                      }}
-                    >
-                      {l.name} <span style={{ color: '#868d9d', fontSize: 11 }}>({l.grid})</span>
-                    </button>
-                    {layouts.length > 1 && (
-                      <button
-                        type="button"
-                        aria-label={`Delete layout ${l.name}`}
-                        onClick={() => void deleteLayout(l.id)}
-                        style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: '#868d9d',
-                          cursor: 'pointer',
-                          padding: 2,
-                        }}
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                    {isEditing ? (
+                      <div className="flex flex-1 items-center gap-1">
+                        <Input
+                          autoFocus
+                          type="text"
+                          value={draftName}
+                          onChange={(e) => setDraftName(e.target.value)}
+                          onBlur={() => commitRename(l.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') commitRename(l.id);
+                            if (e.key === 'Escape') setEditingId(null);
+                          }}
+                          className="min-w-0 flex-1 py-0.5"
+                        />
+                        <Button
+                          variant="icon"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => commitRename(l.id)}
+                          title="Save name"
+                          className="p-0.5 text-[#26a69a]"
+                        >
+                          <Check size={13} />
+                        </Button>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          title={`Load "${l.name}"`}
+                          onClick={() => {
+                            void switchLayout(l.id);
+                            setOpen(false);
+                          }}
+                          className="min-w-0 flex-1 cursor-pointer truncate border-none bg-transparent p-0 text-left text-xs text-[#d1d4dc] hover:text-white"
+                        >
+                          {l.name}{' '}
+                          <span className="text-[11px] font-normal text-[#868d9d]">
+                            ({gridPaneCount(l.grid)})
+                          </span>
+                        </button>
+                        <Button
+                          variant="icon"
+                          aria-label={`Save current layout to ${l.name}`}
+                          title={`Save current workspace to "${l.name}"`}
+                          onClick={() => void handleOverwrite(l.id)}
+                          className={`p-0.5 ${justSaved ? 'text-[#26a69a]' : 'hover:text-[#5b9cf6]'}`}
+                        >
+                          {justSaved ? <Check size={12} /> : <Save size={12} />}
+                        </Button>
+                        <Button
+                          variant="icon"
+                          aria-label={l.favorite ? `Unstar template ${l.name}` : `Star template ${l.name}`}
+                          title={l.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                          onClick={() => void toggleLayoutFavorite(l.id)}
+                          className={`p-0.5 ${l.favorite ? 'text-[#f59e0b]' : ''}`}
+                        >
+                          <Star size={12} fill={l.favorite ? '#f59e0b' : 'none'} />
+                        </Button>
+                        <Button
+                          variant="icon"
+                          aria-label={`Rename template ${l.name}`}
+                          title="Rename template"
+                          onClick={() => {
+                            setDraftName(l.name);
+                            setEditingId(l.id);
+                          }}
+                          className="p-0.5"
+                        >
+                          <Pencil size={12} />
+                        </Button>
+                        {layouts.length > 1 && (
+                          <Button
+                            variant="icon"
+                            aria-label={`Delete template ${l.name}`}
+                            title="Delete template"
+                            onClick={() => void deleteLayout(l.id)}
+                            className="p-0.5 hover:text-[#ef5350]"
+                          >
+                            <Trash2 size={13} />
+                          </Button>
+                        )}
+                      </>
                     )}
                   </div>
                 );
@@ -208,45 +221,25 @@ export function LayoutSelector() {
 
           <form
             onSubmit={(e) => void handleSaveAsNew(e)}
-            style={{ display: 'flex', gap: 6, borderTop: '1px solid #2a2e39', paddingTop: 8 }}
+            className="flex gap-1.5 border-t border-[#2a2e39] pt-2"
           >
-            <input
+            <Input
               type="text"
-              aria-label="New layout name"
+              aria-label="New template name"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="Save layout as…"
-              style={{
-                flex: 1,
-                background: '#131722',
-                border: '1px solid #2a2e39',
-                borderRadius: 4,
-                color: '#d1d4dc',
-                padding: '5px 8px',
-                fontSize: 12,
-                minWidth: 0,
-              }}
+              placeholder="Save as new template…"
+              className="min-w-0 flex-1 py-1"
             />
-            <button
+            <Button
               type="submit"
+              variant="primary"
               disabled={!newName.trim()}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                padding: '5px 9px',
-                borderRadius: 4,
-                border: 'none',
-                background: '#2962ff',
-                color: '#ffffff',
-                cursor: newName.trim() ? 'pointer' : 'not-allowed',
-                opacity: newName.trim() ? 1 : 0.5,
-                fontSize: 12,
-              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs"
             >
               <Plus size={13} />
               Save
-            </button>
+            </Button>
           </form>
         </div>
       )}

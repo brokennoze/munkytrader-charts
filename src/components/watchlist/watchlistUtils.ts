@@ -26,11 +26,12 @@ export interface SavedWatchlist {
   id: string;
   name: string;
   symbols: string[];
+  favorite?: boolean;
 }
 
 export const DEFAULT_WATCHLISTS: SavedWatchlist[] = [
-  { id: 'wl-all', name: 'All Instruments', symbols: [] },
-  { id: 'wl-crypto', name: 'Crypto', symbols: ['BTCUSD', 'ETHUSD', 'SOLUSD'] },
+  { id: 'wl-all', name: 'All Instruments', symbols: [], favorite: true },
+  { id: 'wl-crypto', name: 'Crypto', symbols: ['BTCUSD', 'ETHUSD', 'SOLUSD'], favorite: true },
   { id: 'wl-stocks', name: 'Equities', symbols: ['AAPL', 'NVDA', 'TSLA', 'MSFT', 'SPY'] },
 ];
 

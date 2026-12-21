@@ -4,6 +4,14 @@ import type { Candle } from '../types/market';
 
 export type ChartType = 'candles' | 'line' | 'area';
 
+export interface ChartAppearance {
+  backgroundColor?: string;
+  textColor?: string;
+  upColor?: string;
+  downColor?: string;
+  showGrid?: boolean;
+}
+
 export interface CrosshairInfo {
   /** Unix seconds (extrapolated for future positions), null if outside */
   time: number | null;
@@ -17,6 +25,7 @@ export interface ChartAdapter {
   /** Update or append the last bar (live tick). Older bars are ignored. */
   updateLast(candle: Candle): void;
   setChartType(type: ChartType): void;
+  setAppearance?(appearance: ChartAppearance): void;
   setVolumeVisible(visible: boolean): void;
   getBars(): readonly Bar[];
   fitContent(): void;

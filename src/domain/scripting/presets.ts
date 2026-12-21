@@ -9,6 +9,109 @@ export interface ScriptPreset {
 
 export const SCRIPT_PRESETS: readonly ScriptPreset[] = [
   {
+    id: 'simple-ema',
+    name: 'Simple EMA (Starter)',
+    description: 'Minimal, heavily commented template that plots a single EMA on the chart.',
+    code: `/**
+ * Simple EMA — Starter Template
+ * -----------------------------------------------------------------------------
+ * Use this template as a starting point for custom indicators.
+ *
+ * Available globals:
+ *   ctx   - Market data & metadata:
+ *           ctx.close, ctx.open, ctx.high, ctx.low, ctx.volume (number[])
+ *           ctx.time (number[]), ctx.symbol (string), ctx.timeframe (string)
+ *   ta    - Built-in technical analysis helpers:
+ *           ta.ema, ta.sma, ta.rsi, ta.macd, ta.bollinger, ta.atr,
+ *           ta.crossover, ta.crossunder, ...
+ *   input - Exposes editable settings:
+ *           input.number(id, defaultVal, { min, max, step, label })
+ *   plot  - Draws a line on the chart (overlay: true) or in a sub-pane (false).
+ *   log   - Writes messages to the Console tab below.
+ */
+
+// 1. Define a user-editable input parameter.
+//    Change the default value (20) or adjust min/max limits as needed.
+const length = input.number('length', 20, {
+  min: 1,
+  max: 500,
+  step: 1,
+  label: 'EMA Length',
+});
+
+// 2. Calculate the Exponential Moving Average (EMA) on closing prices.
+//    Tip: Swap ctx.close for ctx.open, ctx.high, or ctx.low to change the source.
+//    Tip: Swap ta.ema for ta.sma to plot a Simple Moving Average instead.
+const emaValues = ta.ema(ctx.close, length);
+
+// 3. Plot the series directly on top of the price chart (overlay: true).
+//    Available styles: 'solid' | 'dashed' | 'dotted'
+plot(emaValues, {
+  title: \`EMA \${length}\`,
+  color: '#2962ff',
+  lineWidth: 2,
+  style: 'solid',
+  overlay: true,
+});
+
+// 4. (Optional) Log the most recent value to the Console tab for quick debugging.
+const latest = emaValues[emaValues.length - 1];
+log(
+  \`\${ctx.symbol} [\${ctx.timeframe}] EMA(\${length}) = \${
+    latest !== null && latest !== undefined ? latest.toFixed(2) : 'n/a'
+  }\`,
+);
+`,
+  },
+  {
+    id: 'ema-ribbon',
+    name: 'EMA Ribbon (Multi-Line)',
+    description: 'Commented example plotting multiple EMAs in a loop.',
+    code: `/**
+ * EMA Ribbon — Multi-Plot Example
+ * -----------------------------------------------------------------------------
+ * Demonstrates how to loop over a list of periods and plot several EMAs at once.
+ * Customize the periods array or colors below to build your own ribbon.
+ */
+
+// 1. Define the EMA periods and matching colors (one color per period).
+const periods = [8, 13, 21, 34, 55, 89, 144];
+const colors = [
+  '#26a69a',
+  '#4db6ac',
+  '#29b6f6',
+  '#2962ff',
+  '#ab47bc',
+  '#ff9800',
+  '#ef5350',
+];
+
+// 2. Allow scaling all ribbon lengths from a single input multiplier.
+const scale = input.number('scale', 1, {
+  min: 0.5,
+  max: 5,
+  step: 0.5,
+  label: 'Length Scale',
+});
+
+// 3. Loop through each period, compute its EMA, and plot it on the price chart.
+periods.forEach((baseLen, i) => {
+  const len = Math.max(1, Math.round(baseLen * scale));
+  const series = ta.ema(ctx.close, len);
+
+  plot(series, {
+    title: \`EMA \${len}\`,
+    color: colors[i] ?? '#2962ff',
+    lineWidth: 1,
+    style: 'solid',
+    overlay: true,
+  });
+});
+
+log(\`Plotted \${periods.length} EMAs on \${ctx.symbol} [\${ctx.timeframe}] (scale \${scale}x)\`);
+`,
+  },
+  {
     id: 'ema-crossover',
     name: 'EMA Crossover',
     description: 'Fast/slow EMA crossover with buy/sell markers and alerts.',

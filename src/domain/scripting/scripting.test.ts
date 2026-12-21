@@ -166,8 +166,8 @@ describe('presets, execution, and sandboxing', () => {
   });
   const sampleBars = makeBars(oscillatingCloses);
 
-  it('transpiles and executes all 3 built-in presets cleanly', () => {
-    expect(SCRIPT_PRESETS).toHaveLength(3);
+  it('transpiles and executes all built-in presets cleanly', () => {
+    expect(SCRIPT_PRESETS).toHaveLength(5);
 
     for (const preset of SCRIPT_PRESETS) {
       const transpiled = transpileScript(preset.code);
@@ -181,8 +181,8 @@ describe('presets, execution, and sandboxing', () => {
       });
 
       expect(result.ok).toBe(true);
-      expect(result.plots.length).toBeGreaterThanOrEqual(2);
-      expect(result.inputs.length).toBeGreaterThanOrEqual(2);
+      expect(result.plots.length).toBeGreaterThanOrEqual(1);
+      expect(result.inputs.length).toBeGreaterThanOrEqual(1);
       expect(result.logs.length).toBeGreaterThanOrEqual(1);
       expect(ScriptRunResultSchema.safeParse(result).success).toBe(true);
     }

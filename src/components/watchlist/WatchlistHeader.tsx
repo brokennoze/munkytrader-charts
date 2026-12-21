@@ -12,13 +12,15 @@ import {
   Upload,
 } from 'lucide-react';
 import type { WatchlistItem } from '../../types/market';
-import { Button, Input, SegmentedControl, Select, StatusBadge, StatusDot } from '../ui';
+import { Button, Input, SegmentedControl, StatusBadge, StatusDot } from '../ui';
+import { WatchlistDropdown } from './WatchlistDropdown';
 import {
   DEFAULT_WATCHLISTS,
   STREAM_LED_META,
   getAssetCategory,
   type CategoryFilter,
   type SavedWatchlist,
+  type SidebarTab,
   type StreamStatus,
   type WatchlistViewMode,
 } from './watchlistUtils';
@@ -26,6 +28,7 @@ import {
 export interface WatchlistHeaderProps {
   watchlists: SavedWatchlist[];
   activeWatchlist: SavedWatchlist;
+  sidebarTab: SidebarTab;
   activeSymbol: string;
   visibleItems: WatchlistItem[];
   baseCount: number;
@@ -33,6 +36,8 @@ export interface WatchlistHeaderProps {
   headerStreamStatus: StreamStatus;
   viewMode: WatchlistViewMode;
   onSelectWatchlist: (id: string) => void;
+  onSelectTab: (tab: SidebarTab) => void;
+  onToggleFavorite: (id: string) => void;
   onSelectSymbol: (symbol: string) => void;
   onRenameWatchlist: (id: string, name: string) => void;
   onAddWatchlist: (name: string) => void;
@@ -50,6 +55,7 @@ const VIEW_MODE_OPTIONS = [
 export const WatchlistHeader: React.FC<WatchlistHeaderProps> = ({
   watchlists,
   activeWatchlist,
+  sidebarTab,
   activeSymbol,
   visibleItems,
   baseCount,
@@ -57,6 +63,8 @@ export const WatchlistHeader: React.FC<WatchlistHeaderProps> = ({
   headerStreamStatus,
   viewMode,
   onSelectWatchlist,
+  onSelectTab,
+  onToggleFavorite,
   onSelectSymbol,
   onRenameWatchlist,
   onAddWatchlist,
@@ -148,25 +156,27 @@ export const WatchlistHeader: React.FC<WatchlistHeaderProps> = ({
         </div>
       ) : (
         <>
-          <Select
-            value={activeWatchlist.id}
-            onChange={(e) => {
-              const nextId = e.target.value;
+          <WatchlistDropdown
+            watchlists={watchlists}
+            activeWatchlist={activeWatchlist}
+            sidebarTab={sidebarTab}
+            onSelectWatchlist={(nextId) => {
               onSelectWatchlist(nextId);
               const nextWl = watchlists.find((w) => w.id === nextId);
               if (nextWl && nextWl.symbols.length > 0 && !nextWl.symbols.includes(activeSymbol)) {
                 onSelectSymbol(nextWl.symbols[0]);
               }
             }}
-            aria-label="Select watchlist"
-            className="min-w-0 flex-1 bg-[#1e222d] px-1 py-0.5 font-semibold text-[#d1d4dc]"
-          >
-            {watchlists.map((wl) => (
-              <option key={wl.id} value={wl.id}>
-                {wl.name}
-              </option>
-            ))}
-          </Select>
+            onSelectTab={onSelectTab}
+            onToggleFavorite={onToggleFavorite}
+            onCreateWatchlist={() => {
+              const nextName = `Watchlist ${watchlists.length + 1}`;
+              onAddWatchlist(nextName);
+              onSelectTab('watchlist');
+              setDraftTitle(nextName);
+              setIsEditing(true);
+            }}
+          />
           <Button
             variant="icon"
             onClick={() => {
