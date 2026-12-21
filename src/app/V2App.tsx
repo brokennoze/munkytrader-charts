@@ -9,13 +9,18 @@ import type { DrawingsController } from '../features/drawings/DrawingsController
 import { DrawingPropertiesPanel } from '../features/drawings/DrawingPropertiesPanel';
 import { DrawingToolbar } from '../features/drawings/DrawingToolbar';
 import { ObjectTreePanel } from '../features/drawings/ObjectTreePanel';
-import { IndicatorPickerModal } from '../features/indicators';
+import {
+  IndicatorPickerModal,
+  IndicatorPropertiesPanel,
+  ScriptPropertiesPanel,
+} from '../features/indicators';
+import { toIndicatorInstances } from '../features/layouts/layoutHelpers';
 import { MultiChartGrid } from '../features/layouts/MultiChartGrid';
 import { MobileShell } from '../features/mobile/MobileShell';
 import { ScriptEditorDrawer } from '../features/scripting';
 import { WatchlistSidebar } from '../features/watchlist/WatchlistSidebar';
 import { useViewport } from '../hooks/useViewport';
-import type { IndicatorConfig } from '../storage/schemas';
+import { CUSTOM_SCRIPT_TYPE, type IndicatorConfig } from '../storage/schemas';
 import {
   selectActiveLayout,
   useLayoutStore,
@@ -49,6 +54,8 @@ function V2Workspace() {
   const { isMobile } = useViewport();
   const layout = useLayoutStore(selectActiveLayout);
   const updatePane = useLayoutStore((s) => s.updatePane);
+  const setActivePane = useLayoutStore((s) => s.setActivePane);
+  const applyIndicatorsToAllPanes = useLayoutStore((s) => s.applyIndicatorsToAllPanes);
 
   const activeTool = useUiStore((s) => s.activeTool);
   const setActiveTool = useUiStore((s) => s.setActiveTool);
@@ -76,11 +83,8 @@ function V2Workspace() {
   const [scriptDrawerOpen, setScriptDrawerOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [activeCandles, setActiveCandles] = useState<readonly Candle[]>([]);
-  const [indicatorModal, setIndicatorModal] = useState<{
-    open: boolean;
-    paneId: string | null;
-    editing: IndicatorInstance | null;
-  }>({ open: false, paneId: null, editing: null });
+  const [indicatorModalOpen, setIndicatorModalOpen] = useState(false);
+  const [selectedIndicatorId, setSelectedIndicatorId] = useState<string | null>(null);
 
   const liveAlerts = useLiveAlerts();
 
@@ -136,18 +140,74 @@ function V2Workspace() {
 
   const handleApplyIndicator = useCallback(
     (instance: IndicatorInstance) => {
-      const targetPaneId = indicatorModal.paneId ?? activePane?.id;
-      if (!layout || !targetPaneId) return;
-      const pane = layout.panes.find((p) => p.id === targetPaneId);
-      if (!pane) return;
+      if (!activePane) return;
       const cfg = toStorageIndicatorConfig(instance);
-      const exists = pane.indicators.some((i) => i.id === cfg.id);
+      const exists = activePane.indicators.some((i) => i.id === cfg.id);
       const next = exists
-        ? pane.indicators.map((i) => (i.id === cfg.id ? cfg : i))
-        : [...pane.indicators, cfg];
-      void updatePane(targetPaneId, { indicators: next });
+        ? activePane.indicators.map((i) => (i.id === cfg.id ? cfg : i))
+        : [...activePane.indicators, cfg];
+      void updatePane(activePane.id, { indicators: next });
     },
-    [indicatorModal.paneId, activePane, layout, updatePane],
+    [activePane, updatePane],
+  );
+
+  const handleToggleIndicatorVisibility = useCallback(
+    (id: string) => {
+      if (!activePane) return;
+      const next = activePane.indicators.map((ind) =>
+        ind.id === id ? { ...ind, enabled: !ind.enabled } : ind,
+      );
+      void updatePane(activePane.id, { indicators: next });
+    },
+    [activePane, updatePane],
+  );
+
+  const handleDeleteIndicator = useCallback(
+    (id: string) => {
+      if (!activePane) return;
+      const next = activePane.indicators.filter((ind) => ind.id !== id);
+      void updatePane(activePane.id, { indicators: next });
+      setSelectedIndicatorId((curr) => (curr === id ? null : curr));
+    },
+    [activePane, updatePane],
+  );
+
+  const handleSelectIndicator = useCallback((id: string) => {
+    controllerRef.current?.select(null);
+    setSelectedIndicatorId(id);
+  }, []);
+
+  const handleSelectDrawing = useCallback((id: string) => {
+    setSelectedIndicatorId(null);
+    controllerRef.current?.select(id);
+  }, []);
+
+  const activeIndicators = useMemo(
+    () => (activePane ? toIndicatorInstances(activePane.indicators) : []),
+    [activePane],
+  );
+  const activeScriptIndicators = useMemo(
+    () =>
+      activePane ? activePane.indicators.filter((i) => i.type === CUSTOM_SCRIPT_TYPE) : [],
+    [activePane],
+  );
+  const selectedIndicator = selectedIndicatorId
+    ? activeIndicators.find((i) => i.id === selectedIndicatorId) ?? null
+    : null;
+  const selectedScriptIndicator = selectedIndicatorId
+    ? activeScriptIndicators.find((i) => i.id === selectedIndicatorId) ?? null
+    : null;
+
+  const handleUpdateScriptIndicator = useCallback(
+    (nextCfg: IndicatorConfig) => {
+      if (!activePane) return;
+      const exists = activePane.indicators.some((i) => i.id === nextCfg.id);
+      const next = exists
+        ? activePane.indicators.map((i) => (i.id === nextCfg.id ? nextCfg : i))
+        : [...activePane.indicators, nextCfg];
+      void updatePane(activePane.id, { indicators: next });
+    },
+    [activePane, updatePane],
   );
 
   const currentActivePrice = activeCandles[activeCandles.length - 1]?.close;
@@ -199,9 +259,7 @@ function V2Workspace() {
         onTimeframeChange={(tf) => {
           if (activePane) void updatePane(activePane.id, { timeframe: tf });
         }}
-        onOpenIndicators={() =>
-          setIndicatorModal({ open: true, paneId: activePane?.id ?? null, editing: null })
-        }
+        onOpenIndicators={() => setIndicatorModalOpen(true)}
         onToggleAlerts={() => setAlertsOpen((v) => !v)}
         onToggleScriptDrawer={() => setScriptDrawerOpen((v) => !v)}
         onOpenWatchlist={() => setWatchlistOpen(true)}
@@ -223,7 +281,9 @@ function V2Workspace() {
           stayInDrawingMode={chartSettings.stayInDrawingMode}
           canUndo={(drawingState?.past.length ?? 0) > 0}
           canRedo={(drawingState?.future.length ?? 0) > 0}
-          drawingCount={activeDrawings.length}
+          drawingCount={
+            activeDrawings.length + activeIndicators.length + activeScriptIndicators.length
+          }
           objectTreeOpen={objectTreeOpen}
           onSelectTool={handleSelectTool}
           onCycleMagnet={() =>
@@ -241,9 +301,15 @@ function V2Workspace() {
         {objectTreeOpen && (
           <ObjectTreePanel
             symbol={activeSymbol}
+            indicators={activeIndicators}
+            scriptIndicators={activeScriptIndicators}
+            selectedIndicatorId={selectedIndicatorId}
+            onSelectIndicator={handleSelectIndicator}
+            onToggleIndicatorVisibility={handleToggleIndicatorVisibility}
+            onDeleteIndicator={handleDeleteIndicator}
             drawings={activeDrawings}
             selectedId={selectedDrawingId}
-            onSelect={(id) => controllerRef.current?.select(id)}
+            onSelect={handleSelectDrawing}
             onUpdate={handleUpdateDrawing}
             onDelete={handleDeleteDrawing}
             onClose={() => setObjectTreeOpen(false)}
@@ -256,19 +322,52 @@ function V2Workspace() {
             onActiveDrawingsController={handleActiveController}
             onActiveCandlesChange={setActiveCandles}
             onPriceUpdate={liveAlerts.handlePriceUpdate}
-            onOpenIndicatorSettings={(paneId, inst) =>
-              setIndicatorModal({ open: true, paneId, editing: inst })
-            }
+            onOpenIndicatorSettings={(paneId, inst) => {
+              void setActivePane(paneId);
+              controllerRef.current?.select(null);
+              setSelectedIndicatorId(inst.id);
+              setObjectTreeOpen(true);
+            }}
           />
 
-          {selectedDrawing && (
+          {selectedDrawing ? (
             <DrawingPropertiesPanel
               drawing={selectedDrawing}
               onUpdate={handleUpdateDrawing}
               onDelete={handleDeleteDrawing}
               onClose={() => controllerRef.current?.select(null)}
             />
-          )}
+          ) : selectedIndicator && activePane ? (
+            <IndicatorPropertiesPanel
+              instance={selectedIndicator}
+              symbol={activeSymbol}
+              onUpdate={handleApplyIndicator}
+              onToggleVisibility={handleToggleIndicatorVisibility}
+              onApplyToAll={
+                layout && layout.panes.length > 1
+                  ? () => void applyIndicatorsToAllPanes(activePane.id)
+                  : undefined
+              }
+              onDelete={handleDeleteIndicator}
+              onClose={() => setSelectedIndicatorId(null)}
+            />
+          ) : selectedScriptIndicator && activePane ? (
+            <ScriptPropertiesPanel
+              config={selectedScriptIndicator}
+              symbol={activeSymbol}
+              timeframe={activeTimeframe}
+              candles={activeCandles}
+              onUpdate={handleUpdateScriptIndicator}
+              onToggleVisibility={handleToggleIndicatorVisibility}
+              onApplyToAll={
+                layout && layout.panes.length > 1
+                  ? () => void applyIndicatorsToAllPanes(activePane.id)
+                  : undefined
+              }
+              onDelete={handleDeleteIndicator}
+              onClose={() => setSelectedIndicatorId(null)}
+            />
+          ) : null}
 
           <ScriptEditorDrawer
             open={scriptDrawerOpen}
@@ -276,6 +375,29 @@ function V2Workspace() {
             bars={activeCandles}
             symbol={activeSymbol}
             timeframe={activeTimeframe}
+            onRunResult={(script, result) => {
+              if (!result.ok || !activePane) return;
+              const instId = `script_inst_${script.id}`;
+              const existing = activePane.indicators.find((i) => i.id === instId);
+              const defaultInputs: IndicatorConfig['inputs'] = {};
+              for (const inp of result.inputs) {
+                defaultInputs[inp.name] = existing?.inputs[inp.name] ?? inp.defaultValue;
+              }
+              const nextCfg: IndicatorConfig = {
+                id: instId,
+                type: CUSTOM_SCRIPT_TYPE,
+                enabled: true,
+                inputs: defaultInputs,
+                color: existing?.color,
+                lineWidth: existing?.lineWidth,
+                scriptCode: script.code,
+                scriptName: script.name,
+              };
+              handleUpdateScriptIndicator(nextCfg);
+              controllerRef.current?.select(null);
+              setSelectedIndicatorId(instId);
+              setObjectTreeOpen(true);
+            }}
           />
         </div>
 
@@ -332,9 +454,8 @@ function V2Workspace() {
       />
 
       <IndicatorPickerModal
-        open={indicatorModal.open}
-        editingInstance={indicatorModal.editing}
-        onClose={() => setIndicatorModal({ open: false, paneId: null, editing: null })}
+        open={indicatorModalOpen}
+        onClose={() => setIndicatorModalOpen(false)}
         onApply={handleApplyIndicator}
       />
 

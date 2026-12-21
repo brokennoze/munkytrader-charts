@@ -2,6 +2,7 @@ import { Activity, Bell, Code2, HelpCircle, LogIn, PanelRightOpen, User } from '
 import { useAuth } from '../auth';
 import { Button, Select } from '../components/ui';
 import { TIMEFRAMES, type Timeframe } from '../data/timeframes';
+import { GridSelector } from '../features/layouts/GridSelector';
 import { LayoutSelector } from '../features/layouts/LayoutSelector';
 
 export interface TopBarProps {
@@ -71,8 +72,6 @@ export function TopBar({
         </Select>
       </div>
 
-      <LayoutSelector />
-
       <Button onClick={onOpenIndicators} className={navBtnClass(false)}>
         <Activity size={14} />
         <span>Indicators</span>
@@ -98,6 +97,9 @@ export function TopBar({
       </Button>
 
       <div className="ml-auto inline-flex items-center gap-1.5">
+        <LayoutSelector />
+        <GridSelector />
+
         {!watchlistOpen && (
           <Button
             aria-label="Show watchlist"

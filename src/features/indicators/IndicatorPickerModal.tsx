@@ -1,256 +1,318 @@
-import { useMemo, useState } from 'react';
-import { Plus, Search } from 'lucide-react';
-import { Button, Dialog, FormField, Input, Select } from '../../components/ui';
+import { useEffect, useMemo, useState } from 'react';
+import { Code2, Plus, Search, Star } from 'lucide-react';
+import {
+  Button,
+  ContextMenu,
+  Dialog,
+  Input,
+  ScrollArea,
+  SegmentedControl,
+} from '../../components/ui';
 import {
   createIndicatorInstance,
-  getIndicatorDefinition,
-  IndicatorStyleSchema,
   listIndicatorDefinitions,
-  PRICE_SOURCES,
-  type IndicatorDefinition,
   type IndicatorId,
-  type IndicatorInputValue,
   type IndicatorInstance,
 } from '../../domain/indicators';
+import { SCRIPT_PRESETS } from '../../domain/scripting';
+import type { SavedScript } from '../../storage/schemas';
+import { getActiveRepository, useUiStore } from '../../store';
 
 export interface IndicatorPickerModalProps {
   open: boolean;
-  /** When provided, edits this existing instance instead of adding a new one. */
-  editingInstance?: IndicatorInstance | null;
   onClose: () => void;
   onApply: (instance: IndicatorInstance) => void;
 }
 
-interface ModalContentProps {
-  editingInstance?: IndicatorInstance | null;
-  onClose: () => void;
-  onApply: (instance: IndicatorInstance) => void;
+type PickerTab = 'builtin' | 'favorites' | 'scripts';
+
+const TAB_OPTIONS = [
+  { value: 'builtin' as const, label: 'Built-in' },
+  { value: 'favorites' as const, label: 'Favorites' },
+  { value: 'scripts' as const, label: 'Scripts' },
+];
+
+interface ScriptListItem {
+  id: string;
+  name: string;
+  description: string;
+  kind: 'preset' | 'saved';
 }
 
-function IndicatorPickerContent({ editingInstance, onClose, onApply }: ModalContentProps) {
+function IndicatorPickerContent({
+  onClose,
+  onApply,
+}: Omit<IndicatorPickerModalProps, 'open'>) {
   const definitions = useMemo(() => listIndicatorDefinitions(), []);
-  const initialId: IndicatorId = editingInstance?.indicatorId ?? 'sma';
-  const initialDef = getIndicatorDefinition(initialId);
+  const favoriteIndicators = useUiStore((s) => s.preferences.favoriteIndicators);
+  const updatePreferences = useUiStore((s) => s.updatePreferences);
 
+  const [tab, setTab] = useState<PickerTab>('builtin');
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState<IndicatorId>(initialId);
-  const [inputs, setInputs] = useState<Record<string, IndicatorInputValue>>(() => ({
-    ...(editingInstance ? editingInstance.inputs : initialDef.defaultInputs),
-  }));
-  const [color, setColor] = useState(() =>
-    editingInstance ? editingInstance.style.color : initialDef.defaultStyle.color,
-  );
-  const [lineWidth, setLineWidth] = useState(() =>
-    editingInstance ? editingInstance.style.lineWidth : initialDef.defaultStyle.lineWidth,
-  );
-  const [error, setError] = useState<string | null>(null);
+  const [savedScripts, setSavedScripts] = useState<SavedScript[]>([]);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    itemId: string;
+    label: string;
+  } | null>(null);
 
-  const selectedDef: IndicatorDefinition = getIndicatorDefinition(selectedId);
+  useEffect(() => {
+    let cancelled = false;
+    void getActiveRepository()
+      .getScripts()
+      .then((list) => {
+        if (!cancelled) setSavedScripts(list);
+      })
+      .catch(() => {
+        // Non-fatal: presets remain visible
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return definitions;
-    return definitions.filter(
+  const favSet = useMemo(() => new Set(favoriteIndicators), [favoriteIndicators]);
+
+  const toggleFavorite = (itemId: string) => {
+    const next = favSet.has(itemId)
+      ? favoriteIndicators.filter((id) => id !== itemId)
+      : [...favoriteIndicators, itemId];
+    void updatePreferences({ favoriteIndicators: next });
+  };
+
+  const scriptItems = useMemo<ScriptListItem[]>(() => {
+    const presets: ScriptListItem[] = SCRIPT_PRESETS.map((p) => ({
+      id: `script:${p.id}`,
+      name: p.name,
+      description: p.description,
+      kind: 'preset',
+    }));
+    const saved: ScriptListItem[] = savedScripts.map((s) => ({
+      id: `script:${s.id}`,
+      name: s.name,
+      description: 'Custom saved script',
+      kind: 'saved',
+    }));
+    return [...saved, ...presets];
+  }, [savedScripts]);
+
+  const q = query.trim().toLowerCase();
+
+  const filteredBuiltins = useMemo(() => {
+    const base =
+      tab === 'favorites'
+        ? definitions.filter((d) => favSet.has(d.id))
+        : definitions;
+    if (!q) return base;
+    return base.filter(
       (d) =>
         d.name.toLowerCase().includes(q) ||
         d.shortName.toLowerCase().includes(q) ||
         d.description.toLowerCase().includes(q),
     );
-  }, [definitions, query]);
+  }, [definitions, favSet, q, tab]);
 
-  const handleSelectIndicator = (id: IndicatorId) => {
-    setSelectedId(id);
-    const def = getIndicatorDefinition(id);
-    setInputs({ ...def.defaultInputs });
-    setColor(def.defaultStyle.color);
-    setLineWidth(def.defaultStyle.lineWidth);
-    setError(null);
-  };
+  const filteredScripts = useMemo(() => {
+    const base =
+      tab === 'favorites'
+        ? scriptItems.filter((s) => favSet.has(s.id))
+        : scriptItems;
+    if (!q) return base;
+    return base.filter(
+      (s) => s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q),
+    );
+  }, [scriptItems, favSet, q, tab]);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const parsedInputs = selectedDef.inputsSchema.safeParse(inputs);
-    if (!parsedInputs.success) {
-      setError(parsedInputs.error.issues[0]?.message ?? 'Invalid indicator inputs');
-      return;
-    }
-    const parsedStyle = IndicatorStyleSchema.safeParse({
-      ...(editingInstance?.style ?? selectedDef.defaultStyle),
-      color,
-      lineWidth,
-    });
-    if (!parsedStyle.success) {
-      setError(parsedStyle.error.issues[0]?.message ?? 'Invalid style settings');
-      return;
-    }
-
-    const next = editingInstance
-      ? { ...editingInstance, inputs: parsedInputs.data, style: parsedStyle.data }
-      : createIndicatorInstance(selectedId, {
-          inputs: parsedInputs.data,
-          style: parsedStyle.data,
-        });
-
-    onApply(next);
+  const handleAddBuiltin = (id: IndicatorId) => {
+    onApply(createIndicatorInstance(id));
     onClose();
   };
+
+  const showBuiltins = tab === 'builtin' || tab === 'favorites';
+  const showScripts = tab === 'scripts' || tab === 'favorites';
 
   return (
     <Dialog
       open
       onClose={onClose}
-      maxWidthClass="max-w-[620px]"
-      title={editingInstance ? `Settings: ${selectedDef.name}` : 'Indicators'}
-      ariaLabel={editingInstance ? 'Configure indicator' : 'Add indicator'}
+      maxWidthClass="max-w-[440px]"
+      title="Indicators"
+      ariaLabel="Add indicator"
     >
-      <div className="-mx-5 -my-5 flex min-h-[320px]">
-        {!editingInstance && (
-          <div className="flex w-60 shrink-0 flex-col border-r border-[#2a2e39]">
-            <div className="relative border-b border-[#2a2e39] p-2.5">
-              <Search
-                size={14}
-                className="pointer-events-none absolute left-[18px] top-1/2 -translate-y-1/2 text-[#868d9d]"
-              />
-              <Input
-                fullWidth
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search indicators..."
-                aria-label="Search indicators"
-                className="pl-7 text-[13px]"
-              />
-            </div>
-            <div className="flex-1 overflow-y-auto">
-              {filtered.map((def) => {
-                const active = def.id === selectedId;
-                return (
+      <div className="-mx-5 -my-5 flex h-[400px] flex-col">
+        <div className="flex flex-col gap-2 border-b border-[#2a2e39] p-3">
+          <SegmentedControl
+            fullWidth
+            ariaLabel="Indicator category"
+            options={TAB_OPTIONS}
+            value={tab}
+            onChange={setTab}
+          />
+          <div className="relative">
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[#868d9d]"
+            />
+            <Input
+              fullWidth
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search indicators..."
+              aria-label="Search indicators"
+              className="pl-7 text-[13px]"
+            />
+          </div>
+        </div>
+
+        <ScrollArea className="flex-1">
+          {showBuiltins &&
+            filteredBuiltins.map((def) => {
+              const isFav = favSet.has(def.id);
+              return (
+                <div
+                  key={def.id}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setContextMenu({
+                      x: e.clientX,
+                      y: e.clientY,
+                      itemId: def.id,
+                      label: def.name,
+                    });
+                  }}
+                  className="group flex items-center gap-2 border-b border-[#2a2e39]/40 px-3 py-2 text-[13px] text-[#d1d4dc] hover:bg-[#2a2e39]"
+                >
                   <button
-                    key={def.id}
                     type="button"
-                    onClick={() => handleSelectIndicator(def.id)}
-                    className={`flex w-full cursor-pointer items-center justify-between border-none px-3 py-2 text-left text-[13px] ${
-                      active
-                        ? 'bg-[#2962ff]/20 text-white'
-                        : 'bg-transparent text-[#d1d4dc] hover:bg-[#2a2e39]'
-                    }`}
+                    onClick={() => handleAddBuiltin(def.id)}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 border-none bg-transparent p-0 text-left text-inherit"
                   >
-                    <span>{def.name}</span>
-                    <span className="rounded-sm bg-[#131722] px-1.5 py-0.5 text-[10px] uppercase text-[#868d9d]">
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-[#f0f3fa]">{def.name}</div>
+                      <div className="truncate text-[11px] text-[#868d9d]">{def.description}</div>
+                    </div>
+                    <span className="shrink-0 rounded-sm bg-[#131722] px-1.5 py-0.5 text-[10px] uppercase text-[#868d9d]">
                       {def.placement}
                     </span>
                   </button>
-                );
-              })}
-              {filtered.length === 0 && (
-                <div className="p-4 text-xs text-[#868d9d]">No matching indicators</div>
-              )}
-            </div>
-          </div>
-        )}
 
-        <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-3 p-4">
-          <div>
-            <div className="text-sm font-semibold text-[#f0f3fa]">{selectedDef.name}</div>
-            <div className="mt-0.5 text-xs text-[#868d9d]">{selectedDef.description}</div>
-          </div>
+                  <Button
+                    variant="icon"
+                    aria-label={
+                      isFav
+                        ? `Remove ${def.name} from favorites`
+                        : `Add ${def.name} to favorites`
+                    }
+                    title={isFav ? 'Remove from favorites' : 'Add to favorites'}
+                    onClick={() => toggleFavorite(def.id)}
+                    className={`shrink-0 p-1 ${isFav ? 'text-[#f59e0b]' : ''}`}
+                  >
+                    <Star size={13} fill={isFav ? '#f59e0b' : 'none'} />
+                  </Button>
 
-          {selectedDef.inputFields.map((field) => (
-            <FormField key={field.key} label={field.label}>
-              {field.kind === 'number' ? (
-                <Input
-                  fullWidth
-                  type="number"
-                  min={field.min}
-                  max={field.max}
-                  step={field.step ?? 1}
-                  value={Number(inputs[field.key] ?? selectedDef.defaultInputs[field.key] ?? 0)}
-                  onChange={(e) =>
-                    setInputs((prev) => ({ ...prev, [field.key]: Number(e.target.value) }))
-                  }
-                  className="text-[13px]"
-                />
-              ) : (
-                <Select
-                  fullWidth
-                  value={String(inputs[field.key] ?? 'close')}
-                  onChange={(e) =>
-                    setInputs((prev) => ({ ...prev, [field.key]: e.target.value }))
-                  }
-                  className="text-[13px]"
+                  <Button
+                    variant="icon"
+                    aria-label={`Add ${def.name} to chart`}
+                    title="Add to chart"
+                    onClick={() => handleAddBuiltin(def.id)}
+                    className="shrink-0 p-1 text-[#5b9cf6] hover:bg-[#2962ff]/20"
+                  >
+                    <Plus size={14} />
+                  </Button>
+                </div>
+              );
+            })}
+
+          {showScripts &&
+            filteredScripts.map((script) => {
+              const isFav = favSet.has(script.id);
+              return (
+                <div
+                  key={script.id}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setContextMenu({
+                      x: e.clientX,
+                      y: e.clientY,
+                      itemId: script.id,
+                      label: script.name,
+                    });
+                  }}
+                  className="flex items-center gap-2 border-b border-[#2a2e39]/40 px-3 py-2 text-[13px] text-[#d1d4dc] hover:bg-[#2a2e39]"
                 >
-                  {PRICE_SOURCES.map((src) => (
-                    <option key={src} value={src}>
-                      {src.toUpperCase()}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </FormField>
-          ))}
+                  <Code2 size={14} className="shrink-0 text-[#5b9cf6]" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium text-[#f0f3fa]">{script.name}</div>
+                    <div className="truncate text-[11px] text-[#868d9d]">
+                      {script.kind === 'saved' ? 'Saved script' : 'Script preset'}
+                    </div>
+                  </div>
+                  <Button
+                    variant="icon"
+                    aria-label={
+                      isFav
+                        ? `Remove ${script.name} from favorites`
+                        : `Add ${script.name} to favorites`
+                    }
+                    title={isFav ? 'Remove from favorites' : 'Add to favorites'}
+                    onClick={() => toggleFavorite(script.id)}
+                    className={`shrink-0 p-1 ${isFav ? 'text-[#f59e0b]' : ''}`}
+                  >
+                    <Star size={13} fill={isFav ? '#f59e0b' : 'none'} />
+                  </Button>
+                </div>
+              );
+            })}
 
-          <div className="flex gap-3">
-            <FormField label="Color" className="flex-1">
-              <input
-                type="color"
-                value={color.startsWith('#') ? color : '#2962ff'}
-                onChange={(e) => setColor(e.target.value)}
-                className="h-8 w-full cursor-pointer rounded border border-[#2a2e39] bg-[#131722] p-0.5"
-              />
-            </FormField>
-            <FormField label="Line Width" className="flex-1">
-              <Input
-                fullWidth
-                type="number"
-                min={1}
-                max={6}
-                step={1}
-                value={lineWidth}
-                onChange={(e) => setLineWidth(Number(e.target.value))}
-                className="text-[13px]"
-              />
-            </FormField>
-          </div>
-
-          {error && (
-            <div role="alert" className="text-xs text-[#ef5350]">
-              {error}
+          {((showBuiltins && filteredBuiltins.length === 0) &&
+            (!showScripts || filteredScripts.length === 0)) ||
+          (tab === 'scripts' && filteredScripts.length === 0) ? (
+            <div className="p-6 text-center text-xs text-[#868d9d]">
+              {tab === 'favorites'
+                ? 'No favorite indicators yet. Right-click or star any indicator to pin it.'
+                : 'No matching indicators'}
             </div>
-          )}
+          ) : null}
+        </ScrollArea>
 
-          <div className="mt-auto flex justify-end gap-2">
-            <Button onClick={onClose} className="bg-transparent px-3.5 py-1.5 text-[13px]">
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[13px]"
-            >
-              {!editingInstance && <Plus size={14} />}
-              {editingInstance ? 'Save' : 'Add to Chart'}
-            </Button>
-          </div>
-        </form>
+        <div className="border-t border-[#2a2e39] px-3 py-2 text-[11px] text-[#868d9d]">
+          Indicators are added with defaults. Customize each instance from the Layers outliner.
+        </div>
       </div>
+
+      <ContextMenu
+        open={contextMenu !== null}
+        x={contextMenu?.x ?? 0}
+        y={contextMenu?.y ?? 0}
+        ariaLabel="Indicator actions"
+        items={
+          contextMenu
+            ? [
+                {
+                  id: 'toggle-fav',
+                  label: favSet.has(contextMenu.itemId)
+                    ? `Remove "${contextMenu.label}" from favorites`
+                    : `Add "${contextMenu.label}" to favorites`,
+                  checked: favSet.has(contextMenu.itemId),
+                },
+              ]
+            : []
+        }
+        onSelect={() => {
+          if (contextMenu) toggleFavorite(contextMenu.itemId);
+        }}
+        onClose={() => setContextMenu(null)}
+      />
     </Dialog>
   );
 }
 
-/** Searchable modal to add or configure indicators with Zod input/style validation. */
-export function IndicatorPickerModal({
-  open,
-  editingInstance,
-  onClose,
-  onApply,
-}: IndicatorPickerModalProps) {
+/** Searchable modal to add indicators with defaults, featuring Built-in/Favorites/Scripts tabs. */
+export function IndicatorPickerModal({ open, onClose, onApply }: IndicatorPickerModalProps) {
   if (!open) return null;
-  return (
-    <IndicatorPickerContent
-      key={editingInstance?.id ?? 'new'}
-      editingInstance={editingInstance}
-      onClose={onClose}
-      onApply={onApply}
-    />
-  );
+  return <IndicatorPickerContent onClose={onClose} onApply={onApply} />;
 }

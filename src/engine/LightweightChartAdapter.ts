@@ -16,7 +16,7 @@ import {
 } from 'lightweight-charts';
 import type { Bar } from '../domain/drawings';
 import type { Candle } from '../types/market';
-import type { ChartAdapter, ChartType, CrosshairInfo } from './ChartAdapter';
+import type { ChartAdapter, ChartAppearance, ChartType, CrosshairInfo } from './ChartAdapter';
 import { logicalToTime, timeToLogical } from './timeMapping';
 
 const UP = '#26a69a';
@@ -37,6 +37,7 @@ export class LightweightChartAdapter implements ChartAdapter {
   private series: PriceSeries;
   private volume: ISeriesApi<'Histogram'>;
   private type: ChartType = 'candles';
+  private appearance: ChartAppearance = {};
   private candles: Candle[] = [];
   private times: number[] = [];
   private primitives = new Set<ISeriesPrimitive<Time>>();
@@ -69,8 +70,10 @@ export class LightweightChartAdapter implements ChartAdapter {
 
   private createSeries(type: ChartType): PriceSeries {
     if (type === 'candles') {
+      const up = this.appearance.upColor ?? UP;
+      const down = this.appearance.downColor ?? DOWN;
       return this.chart.addSeries(CandlestickSeries, {
-        upColor: UP, downColor: DOWN, borderVisible: false, wickUpColor: UP, wickDownColor: DOWN,
+        upColor: up, downColor: down, borderVisible: false, wickUpColor: up, wickDownColor: down,
       });
     }
     if (type === 'line') return this.chart.addSeries(LineSeries, { color: '#2962ff', lineWidth: 2 });
@@ -120,6 +123,24 @@ export class LightweightChartAdapter implements ChartAdapter {
     this.series = this.createSeries(type);
     this.primitives.forEach((p) => this.series.attachPrimitive(p));
     this.pushData();
+  }
+
+  setAppearance(appearance: ChartAppearance): void {
+    this.appearance = { ...appearance };
+    const bg = appearance.backgroundColor ?? '#0f1115';
+    const text = appearance.textColor ?? '#b2b5be';
+    const gridColor = appearance.showGrid === false ? 'transparent' : '#1c2030';
+    this.chart.applyOptions({
+      layout: { background: { type: ColorType.Solid, color: bg }, textColor: text },
+      grid: { vertLines: { color: gridColor }, horzLines: { color: gridColor } },
+    });
+    if (this.type === 'candles') {
+      const up = appearance.upColor ?? UP;
+      const down = appearance.downColor ?? DOWN;
+      this.series.applyOptions({
+        upColor: up, downColor: down, wickUpColor: up, wickDownColor: down,
+      } as never);
+    }
   }
 
   setVolumeVisible(visible: boolean): void {

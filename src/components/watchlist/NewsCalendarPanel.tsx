@@ -4,6 +4,7 @@ import { ECONOMIC_CALENDAR_EVENTS, getContextualMarketNews } from './newsCalenda
 
 export interface NewsCalendarPanelProps {
   activeSymbol: string;
+  showTitle?: boolean;
 }
 
 const IMPACT_OPTIONS = [
@@ -11,15 +12,17 @@ const IMPACT_OPTIONS = [
   { value: 'High', label: 'High' },
 ] as const;
 
-export const NewsCalendarPanel: React.FC<NewsCalendarPanelProps> = React.memo(({ activeSymbol }) => {
+export const NewsCalendarPanel: React.FC<NewsCalendarPanelProps> = React.memo(({ activeSymbol, showTitle = true }) => {
   const [impactFilter, setImpactFilter] = useState<'All' | 'High'>('All');
   const [expandedNewsId, setExpandedNewsId] = useState<string | null>(null);
 
   return (
     <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto p-2.5">
       <div>
-        <div className="mb-2 flex items-center justify-between">
-          <SectionHeading className="text-[11px] text-[#d1d4dc]">Economic Calendar</SectionHeading>
+        <div className={`mb-2 flex items-center ${showTitle ? 'justify-between' : 'justify-end'}`}>
+          {showTitle && (
+            <SectionHeading className="text-[11px] text-[#d1d4dc]">Economic Calendar</SectionHeading>
+          )}
           <SegmentedControl
             ariaLabel="Impact filter"
             options={IMPACT_OPTIONS}

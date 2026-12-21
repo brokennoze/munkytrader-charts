@@ -25,6 +25,8 @@ export type LineStyle = z.infer<typeof LineStyleSchema>;
 export const GridPresetSchema = z.enum(['1x1', '1x2', '2x1', '2x2', '1x3', '2x3', '3x3']);
 export type GridPreset = z.infer<typeof GridPresetSchema>;
 
+export const CUSTOM_SCRIPT_TYPE = 'custom-script' as const;
+
 export const IndicatorConfigSchema = z.object({
   id: z.string().min(1),
   type: z.string().min(1),
@@ -34,8 +36,19 @@ export const IndicatorConfigSchema = z.object({
   lineWidth: z.number().positive().max(10).optional(),
   lineStyle: LineStyleSchema.optional(),
   opacity: z.number().min(0).max(1).optional(),
+  scriptCode: z.string().max(200_000).optional(),
+  scriptName: z.string().min(1).max(120).optional(),
 });
 export type IndicatorConfig = z.infer<typeof IndicatorConfigSchema>;
+
+export const PaneAppearanceSchema = z.object({
+  backgroundColor: z.string().min(1).optional(),
+  textColor: z.string().min(1).optional(),
+  upColor: z.string().min(1).optional(),
+  downColor: z.string().min(1).optional(),
+  showGrid: z.boolean().optional(),
+});
+export type PaneAppearance = z.infer<typeof PaneAppearanceSchema>;
 
 export const PaneConfigSchema = z.object({
   id: z.string().min(1),
@@ -44,6 +57,7 @@ export const PaneConfigSchema = z.object({
   chartType: ChartTypeSchema,
   scaleMode: PriceScaleModeSchema,
   indicators: z.array(IndicatorConfigSchema),
+  appearance: PaneAppearanceSchema.optional(),
 });
 export type PaneConfig = z.infer<typeof PaneConfigSchema>;
 
@@ -55,6 +69,9 @@ export const LayoutSchema = z.object({
   activePaneId: z.string().min(1),
   updatedAt: z.number().finite(),
   isPreset: z.boolean().optional(),
+  favorite: z.boolean().optional(),
+  favoriteColor: z.string().optional(),
+  favoriteEmoji: z.string().max(8).optional(),
 });
 export type Layout = z.infer<typeof LayoutSchema>;
 
@@ -84,6 +101,9 @@ export const WatchlistSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1).max(80),
   symbols: z.array(z.string().min(1)),
+  favorite: z.boolean().optional(),
+  favoriteColor: z.string().optional(),
+  favoriteEmoji: z.string().max(8).optional(),
   updatedAt: z.number().finite(),
 });
 export type Watchlist = z.infer<typeof WatchlistSchema>;
@@ -194,9 +214,59 @@ export function createDefaultLayoutsData(now = Date.now()): LayoutsData {
   };
 }
 
+export const CRYPTO_SEED_WATCHLIST_ID = 'crypto-top-30';
+
+export function createCryptoSeedWatchlist(now = Date.now()): Watchlist {
+  return {
+    id: CRYPTO_SEED_WATCHLIST_ID,
+    name: 'Crypto',
+    favorite: true,
+    favoriteColor: '#f59e0b',
+    favoriteEmoji: '🪙',
+    symbols: [
+      '###Blue Chips',
+      'BTC-USD',
+      'ETH-USD',
+      'SOL-USD',
+      'XRP-USD',
+      'BNB-USD',
+      'ADA-USD',
+      '###Layer 1',
+      'AVAX-USD',
+      'DOT-USD',
+      'ATOM-USD',
+      'NEAR-USD',
+      'APT-USD',
+      'SUI-USD',
+      'ALGO-USD',
+      'ICP-USD',
+      'HBAR-USD',
+      '###DeFi & Oracles',
+      'LINK-USD',
+      'UNI-USD',
+      'AAVE-USD',
+      'MKR-USD',
+      'CRV-USD',
+      'SNX-USD',
+      '###Layer 2 & Payments',
+      'ARB-USD',
+      'OP-USD',
+      'MATIC-USD',
+      'LTC-USD',
+      'BCH-USD',
+      'XLM-USD',
+      '###Memes & Others',
+      'DOGE-USD',
+      'SHIB-USD',
+      'PEPE-USD',
+    ],
+    updatedAt: now,
+  };
+}
+
 export function createDefaultWatchlistsData(now = Date.now()): WatchlistsData {
   return {
-    activeWatchlistId: 'default',
+    activeWatchlistId: CRYPTO_SEED_WATCHLIST_ID,
     lists: [
       {
         id: 'default',
@@ -204,6 +274,7 @@ export function createDefaultWatchlistsData(now = Date.now()): WatchlistsData {
         symbols: ['BTC-USD', 'ETH-USD', 'SOL-USD'],
         updatedAt: now,
       },
+      createCryptoSeedWatchlist(now),
     ],
   };
 }

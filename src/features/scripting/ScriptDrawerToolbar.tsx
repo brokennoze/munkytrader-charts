@@ -1,3 +1,5 @@
+import { ExternalLink, Minimize2 } from 'lucide-react';
+import { Button, Select } from '../../components/ui';
 import { SCRIPT_PRESETS, type SavedScript } from '../../domain/scripting';
 
 export interface ScriptDrawerToolbarProps {
@@ -5,84 +7,53 @@ export interface ScriptDrawerToolbarProps {
   readonly activeScript: SavedScript;
   readonly isDirty: boolean;
   readonly isRunning: boolean;
+  readonly isPoppedOut?: boolean;
+  readonly popoutBlocked?: boolean;
   readonly onSelectScript: (id: string) => void;
   readonly onDeleteScript: (id: string) => void;
   readonly onNewScript: (presetId: string) => void;
   readonly onLoadPreset: (presetId: string) => void;
   readonly onSave: () => void;
   readonly onRun: () => void;
+  readonly onTogglePopout?: () => void;
   readonly onClose: () => void;
 }
 
-const secondaryBtnStyle = {
-  background: '#2a2e39',
-  color: '#d1d4dc',
-  border: 'none',
-  borderRadius: 4,
-  padding: '4px 10px',
-  fontSize: 12,
-  cursor: 'pointer',
-} as const;
-
+/** Toolbar for managing script tabs, templates, saving, applying to chart, and popping out. */
 export function ScriptDrawerToolbar({
   scripts,
   activeScript,
   isDirty,
   isRunning,
+  isPoppedOut = false,
+  popoutBlocked = false,
   onSelectScript,
   onDeleteScript,
   onNewScript,
   onLoadPreset,
   onSave,
   onRun,
+  onTogglePopout,
   onClose,
 }: ScriptDrawerToolbarProps) {
   return (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        padding: '6px 10px',
-        background: '#1e222d',
-        borderBottom: '1px solid #2a2e39',
-        flexWrap: 'wrap',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 4,
-          flex: 1,
-          minWidth: 160,
-          overflowX: 'auto',
-        }}
-      >
+    <div className="flex flex-wrap items-center gap-2 border-b border-[#2a2e39] bg-[#1e222d] px-2.5 py-1.5">
+      <div className="flex min-w-[160px] flex-1 items-center gap-1 overflow-x-auto">
         {scripts.map((script) => {
           const selected = script.id === activeScript.id;
           return (
             <div
               key={script.id}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                background: selected ? '#2a2e39' : 'transparent',
-                borderRadius: 4,
-                padding: '2px 6px',
-              }}
+              className={`flex items-center rounded px-1.5 py-0.5 ${
+                selected ? 'bg-[#2a2e39]' : 'bg-transparent'
+              }`}
             >
               <button
                 type="button"
                 onClick={() => onSelectScript(script.id)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: selected ? '#ffffff' : '#9598a1',
-                  cursor: 'pointer',
-                  fontSize: 12,
-                  padding: '2px 4px',
-                }}
+                className={`cursor-pointer border-none bg-transparent px-1 py-0.5 text-xs ${
+                  selected ? 'text-white' : 'text-[#9598a1] hover:text-[#d1d4dc]'
+                }`}
               >
                 {script.name}
                 {selected && isDirty ? ' *' : ''}
@@ -92,14 +63,7 @@ export function ScriptDrawerToolbar({
                   type="button"
                   aria-label={`Delete ${script.name}`}
                   onClick={() => onDeleteScript(script.id)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#787b86',
-                    cursor: 'pointer',
-                    fontSize: 12,
-                    padding: '0 2px',
-                  }}
+                  className="cursor-pointer border-none bg-transparent px-0.5 text-xs text-[#787b86] hover:text-[#ef5350]"
                 >
                   ×
                 </button>
@@ -107,32 +71,24 @@ export function ScriptDrawerToolbar({
             </div>
           );
         })}
-        <button
-          type="button"
+        <Button
           onClick={() => onNewScript(SCRIPT_PRESETS[0].id)}
-          style={secondaryBtnStyle}
+          className="bg-[#2a2e39] px-2.5 py-1 text-xs"
         >
           + New
-        </button>
+        </Button>
       </div>
 
-      <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
-        <span style={{ color: '#787b86' }}>Preset:</span>
-        <select
+      <label className="flex items-center gap-1 text-xs">
+        <span className="text-[#787b86]">Template:</span>
+        <Select
           aria-label="Load script preset"
           defaultValue=""
           onChange={(e) => {
             onLoadPreset(e.target.value);
             e.target.value = '';
           }}
-          style={{
-            background: '#131722',
-            color: '#d1d4dc',
-            border: '1px solid #2a2e39',
-            borderRadius: 4,
-            padding: '3px 6px',
-            fontSize: 12,
-          }}
+          className="px-1.5 py-1 text-xs"
         >
           <option value="" disabled>
             Insert template...
@@ -142,32 +98,44 @@ export function ScriptDrawerToolbar({
               {preset.name}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
 
-      <button type="button" onClick={onSave} disabled={!isDirty} style={secondaryBtnStyle}>
+      {popoutBlocked && (
+        <span role="alert" className="text-[11px] text-[#ff9800]">
+          Pop-up blocked by browser
+        </span>
+      )}
+
+      <Button onClick={onSave} disabled={!isDirty} className="bg-[#2a2e39] px-2.5 py-1 text-xs">
         Save
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
+        variant="primary"
         onClick={onRun}
         disabled={isRunning}
-        style={{
-          background: '#2962ff',
-          color: '#ffffff',
-          border: 'none',
-          borderRadius: 4,
-          padding: '4px 12px',
-          fontSize: 12,
-          fontWeight: 600,
-          cursor: isRunning ? 'wait' : 'pointer',
-        }}
+        className={`px-3 py-1 text-xs font-semibold ${isRunning ? 'cursor-wait' : ''}`}
       >
-        {isRunning ? 'Running...' : 'Run'}
-      </button>
-      <button type="button" onClick={onClose} aria-label="Close script editor" style={secondaryBtnStyle}>
+        {isRunning ? 'Applying...' : 'Apply to Chart'}
+      </Button>
+      {onTogglePopout && (
+        <Button
+          onClick={onTogglePopout}
+          aria-label={isPoppedOut ? 'Dock script editor' : 'Pop out script editor'}
+          title={isPoppedOut ? 'Dock back into workspace' : 'Open in separate window'}
+          className="inline-flex items-center gap-1 bg-[#2a2e39] px-2.5 py-1 text-xs"
+        >
+          {isPoppedOut ? <Minimize2 size={12} /> : <ExternalLink size={12} />}
+          {isPoppedOut ? 'Dock' : 'Pop out'}
+        </Button>
+      )}
+      <Button
+        onClick={onClose}
+        aria-label="Close script editor"
+        className="bg-[#2a2e39] px-2.5 py-1 text-xs"
+      >
         Close
-      </button>
+      </Button>
     </div>
   );
 }

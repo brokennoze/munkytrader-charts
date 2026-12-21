@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, RotateCcw } from 'lucide-react';
+import { AlertCircle, RotateCcw, Settings } from 'lucide-react';
 import { LightweightChartAdapter } from '../../engine/LightweightChartAdapter';
 import type { ChartAdapter, ChartType as AdapterChartType } from '../../engine/ChartAdapter';
 import { TIMEFRAMES, type Candle, type Timeframe } from '../../data/timeframes';
@@ -12,10 +12,16 @@ import {
   type IndicatorInstance,
   type IndicatorOutputSeries,
 } from '../../domain/indicators';
-import type { ChartType as StorageChartType } from '../../storage/schemas';
+import type {
+  ChartType as StorageChartType,
+  IndicatorConfig,
+  PaneAppearance,
+} from '../../storage/schemas';
 import { useDrawingsStore } from '../../store';
 import { DrawingsController } from '../drawings/DrawingsController';
 import { IndicatorLegend } from '../indicators';
+import { runScriptSync } from '../scripting';
+import { ChartSettingsDialog } from './ChartSettingsDialog';
 import { IndicatorSubPane } from './IndicatorSubPane';
 import { OverlayIndicatorsPrimitive } from './OverlayIndicatorsPrimitive';
 import {
@@ -28,12 +34,15 @@ export interface ChartPaneProps {
   symbol: string;
   timeframe: Timeframe;
   chartType?: StorageChartType;
+  appearance?: PaneAppearance;
   indicators?: readonly IndicatorInstance[];
+  scriptIndicators?: readonly IndicatorConfig[];
   magnetMode?: MagnetMode;
   readOnly?: boolean;
   showHeader?: boolean;
   onTimeframeChange?: (tf: Timeframe) => void;
   onChartTypeChange?: (type: StorageChartType) => void;
+  onAppearanceChange?: (appearance: PaneAppearance | undefined) => void;
   onToggleIndicatorVisibility?: (id: string) => void;
   onOpenIndicatorSettings?: (instance: IndicatorInstance) => void;
   onRemoveIndicator?: (id: string) => void;
@@ -71,12 +80,15 @@ export function ChartPane({
   symbol,
   timeframe,
   chartType = 'candlestick',
+  appearance,
   indicators = [],
+  scriptIndicators = [],
   magnetMode = 'weak',
   readOnly = false,
   showHeader = true,
   onTimeframeChange,
   onChartTypeChange,
+  onAppearanceChange,
   onToggleIndicatorVisibility,
   onOpenIndicatorSettings,
   onRemoveIndicator,
@@ -96,6 +108,7 @@ export function ChartPane({
   const onPriceUpdateRef = useRef(onPriceUpdate);
 
   const [retryNonce, setRetryNonce] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [loadResult, setLoadResult] = useState<LoadResult | null>(null);
   const [candles, setCandles] = useState<readonly Candle[]>([]);
   const [crosshairPrice, setCrosshairPrice] = useState<number | null>(null);
@@ -244,6 +257,10 @@ export function ChartPane({
     };
   }, [normalizedSymbol, timeframe, retryNonce, requestKey]);
 
+  useEffect(() => {
+    adapterRef.current?.setAppearance?.(appearance ?? {});
+  }, [appearance]);
+
   // Compute active indicators whenever candles or indicator instances change.
   const computedIndicators = useMemo(() => {
     const byId: Record<string, IndicatorOutputSeries[]> = {};
@@ -265,8 +282,43 @@ export function ChartPane({
         subPanes.push({ instance: inst, series });
       }
     }
+
+    for (const cfg of scriptIndicators) {
+      if (!cfg.enabled || !cfg.scriptCode) continue;
+      try {
+        const res = runScriptSync({
+          code: cfg.scriptCode,
+          bars: candles,
+          symbol: normalizedSymbol,
+          timeframe,
+          inputOverrides: cfg.inputs,
+        });
+        if (!res.ok) continue;
+        const singlePlot = res.plots.length === 1;
+        for (const plot of res.plots) {
+          if (!plot.overlay) continue;
+          const data: Array<{ time: number; value: number }> = [];
+          for (const pt of plot.points) {
+            if (pt.value !== null && Number.isFinite(pt.value)) {
+              data.push({ time: pt.time, value: pt.value });
+            }
+          }
+          overlays.push({
+            key: `${cfg.id}:${plot.id}`,
+            label: plot.title || cfg.scriptName || 'Script',
+            type: plot.style === 'histogram' ? 'histogram' : plot.style === 'area' ? 'area' : 'line',
+            color: singlePlot && cfg.color ? cfg.color : plot.color,
+            lineWidth: cfg.lineWidth ?? plot.lineWidth,
+            lineStyle: plot.style === 'dashed' ? 'dashed' : (cfg.lineStyle ?? 'solid'),
+            data,
+          });
+        }
+      } catch {
+        // Keep chart rendering even if a script fails on the current bars
+      }
+    }
     return { byId, overlays, subPanes };
-  }, [indicators, candles]);
+  }, [indicators, scriptIndicators, candles, normalizedSymbol, timeframe]);
 
   useEffect(() => {
     overlayRef.current?.setSeries(computedIndicators.overlays);
@@ -374,6 +426,21 @@ export function ChartPane({
           </div>
         )}
 
+        {onAppearanceChange && (
+          <button
+            type="button"
+            aria-label="Chart settings"
+            title="Chart settings"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSettingsOpen(true);
+            }}
+            className="absolute bottom-1 right-1 z-20 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded border border-[#2a2e39]/80 bg-[#1e222d]/85 text-[#868d9d] hover:border-[#3d4455] hover:text-[#f0f3fa]"
+          >
+            <Settings size={11} />
+          </button>
+        )}
+
         {status === 'loading' && (
           <div
             style={{
@@ -440,6 +507,17 @@ export function ChartPane({
       {computedIndicators.subPanes.map(({ instance, series }) => (
         <IndicatorSubPane key={instance.id} instance={instance} series={series} />
       ))}
+
+      {onAppearanceChange && (
+        <ChartSettingsDialog
+          open={settingsOpen}
+          symbol={normalizedSymbol}
+          appearance={appearance ?? {}}
+          onChange={(next) => onAppearanceChange(next)}
+          onReset={() => onAppearanceChange(undefined)}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
     </div>
   );
 }
