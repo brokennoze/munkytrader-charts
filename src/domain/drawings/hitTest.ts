@@ -23,8 +23,8 @@ export function hitTestAll(
   ctx: ToolCtx,
   opts: HitOptions = {},
 ): Hit | null {
-  const tol = opts.tol ?? 8;
-  const handleTol = opts.handleTol ?? 10;
+  const tol = opts.tol ?? 9;
+  const handleTol = opts.handleTol ?? 12;
 
   const sel = selectedId ? drawings.find((d) => d.id === selectedId) : undefined;
   if (sel && sel.visible && !sel.locked) {

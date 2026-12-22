@@ -193,8 +193,8 @@ const resilientClient = {
 };
 
 export const sharedHistoryStore = new HistoryStore(resilientClient, {
-  initialBars: 250,
-  pageBars: 250,
+  initialBars: 1000,
+  pageBars: 1000,
 });
 
 export const sharedSocketManager = new SocketManager();

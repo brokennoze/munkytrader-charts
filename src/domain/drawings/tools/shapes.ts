@@ -20,6 +20,18 @@ export const rect = defineTool({
   },
 });
 
+export const ellipse = defineTool({
+  kind: 'ellipse',
+  label: 'Ellipse',
+  anchorsRequired: 2,
+  placementMode: 'click-click',
+  geometry: (d, ctx) => {
+    const [a, b] = d.anchors;
+    if (!a || !b) return [];
+    return [{ t: 'ellipse', a: project(a, ctx), b: project(b, ctx), fill: true }];
+  },
+});
+
 export const fib = defineTool({
   kind: 'fib',
   label: 'Fib Retracement',
@@ -54,6 +66,19 @@ export const text = defineTool({
   },
 });
 
+export const callout = defineTool({
+  kind: 'callout',
+  label: 'Price Callout',
+  anchorsRequired: 1,
+  placementMode: 'single-click',
+  geometry: (d, ctx) => {
+    const a = d.anchors[0];
+    if (!a) return [];
+    const content = d.text?.trim() || a.price.toFixed(2);
+    return [{ t: 'text', at: project(a, ctx), text: content, w: Math.max(48, content.length * 7.5 + 10), h: 20 }];
+  },
+});
+
 export const measure = defineTool({
   kind: 'measure',
   label: 'Measure',
@@ -74,6 +99,31 @@ export const measure = defineTool({
         t: 'label',
         at: pb,
         text: `${delta >= 0 ? '+' : ''}${delta.toFixed(2)} (${pct.toFixed(2)}%) ${Math.round(secs / 60)}m`,
+      },
+    ];
+  },
+});
+
+export const pricerange = defineTool({
+  kind: 'pricerange',
+  label: 'Price Range',
+  anchorsRequired: 2,
+  placementMode: 'click-click',
+  geometry: (d, ctx) => {
+    const [a, b] = d.anchors;
+    if (!a || !b) return [];
+    const pa = project(a, ctx);
+    const pb = project(b, ctx);
+    const midX = (pa.x + pb.x) / 2;
+    const delta = b.price - a.price;
+    const pct = a.price !== 0 ? (delta / a.price) * 100 : 0;
+    return [
+      { t: 'rect', a: pa, b: pb, fill: true },
+      { t: 'seg', a: { x: midX, y: pa.y }, b: { x: midX, y: pb.y } },
+      {
+        t: 'label',
+        at: { x: midX, y: pb.y },
+        text: `${delta >= 0 ? '+' : ''}${delta.toFixed(2)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%)`,
       },
     ];
   },

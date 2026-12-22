@@ -6,10 +6,13 @@ export const DRAWING_KINDS = [
   'hline',
   'vline',
   'rect',
+  'ellipse',
   'fib',
   'arrow',
   'text',
+  'callout',
   'measure',
+  'pricerange',
 ] as const;
 
 export const DrawingKindSchema = z.enum(DRAWING_KINDS);
@@ -37,6 +40,8 @@ export const DrawingSchema = z.object({
   anchors: z.array(AnchorSchema).min(1).max(4),
   style: DrawingStyleSchema,
   text: z.string().optional(),
+  extendLeft: z.boolean().optional(),
+  extendRight: z.boolean().optional(),
   locked: z.boolean(),
   visible: z.boolean(),
   zIndex: z.number().int(),

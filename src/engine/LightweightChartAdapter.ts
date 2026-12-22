@@ -99,12 +99,23 @@ export class LightweightChartAdapter implements ChartAdapter {
     this.volume.priceScale().applyOptions({ autoScale: true });
   }
 
-  setCandles(candles: readonly Candle[]): void {
+  setCandles(candles: readonly Candle[], opts?: { fit?: boolean }): void {
     this.candles = [...candles].sort((a, b) => a.time - b.time);
     this.times = this.candles.map((c) => c.time);
     this.pushData();
-    this.resetPriceScales();
-    this.chart.timeScale().fitContent();
+    if (opts?.fit !== false) {
+      this.resetPriceScales();
+      this.chart.timeScale().fitContent();
+    }
+  }
+
+  getVisibleLogicalRange(): { from: number; to: number } | null {
+    const r = this.chart.timeScale().getVisibleLogicalRange();
+    return r ? { from: r.from, to: r.to } : null;
+  }
+
+  setVisibleLogicalRange(range: { from: number; to: number }): void {
+    this.chart.timeScale().setVisibleLogicalRange(range as never);
   }
 
   updateLast(candle: Candle): void {

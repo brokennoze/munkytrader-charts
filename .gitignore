@@ -12,6 +12,7 @@ dist
 dist-ssr
 storybook-static
 .firebase
+data/*.db*
 *.local
 
 # Editor directories and files

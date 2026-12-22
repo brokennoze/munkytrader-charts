@@ -21,7 +21,9 @@ export interface CrosshairInfo {
 }
 
 export interface ChartAdapter {
-  setCandles(candles: readonly Candle[]): void;
+  setCandles(candles: readonly Candle[], opts?: { fit?: boolean }): void;
+  getVisibleLogicalRange?(): { from: number; to: number } | null;
+  setVisibleLogicalRange?(range: { from: number; to: number }): void;
   /** Update or append the last bar (live tick). Older bars are ignored. */
   updateLast(candle: Candle): void;
   setChartType(type: ChartType): void;

@@ -17,6 +17,7 @@ export interface Projector {
 export type Shape =
   | { t: 'seg'; a: Point; b: Point }
   | { t: 'rect'; a: Point; b: Point; fill: boolean }
+  | { t: 'ellipse'; a: Point; b: Point; fill: boolean }
   | { t: 'text'; at: Point; text: string; w: number; h: number }
   | { t: 'label'; at: Point; text: string };
 
@@ -84,6 +85,20 @@ export function hitShape(shape: Shape, p: Point, tol: number): boolean {
       return shape.fill
         ? pointInRect(p, shape.a, shape.b, tol)
         : distToRectBorder(p, shape.a, shape.b) <= tol;
+    case 'ellipse': {
+      const r = normRect(shape.a, shape.b);
+      const rx = Math.max(1, (r.x1 - r.x0) / 2);
+      const ry = Math.max(1, (r.y1 - r.y0) / 2);
+      const cx = (r.x0 + r.x1) / 2;
+      const cy = (r.y0 + r.y1) / 2;
+      const nx = (p.x - cx) / (rx + tol);
+      const ny = (p.y - cy) / (ry + tol);
+      const d2 = nx * nx + ny * ny;
+      if (shape.fill) return d2 <= 1;
+      const ix = (p.x - cx) / Math.max(1, rx - tol);
+      const iy = (p.y - cy) / Math.max(1, ry - tol);
+      return d2 <= 1 && ix * ix + iy * iy >= 1;
+    }
     case 'text':
       return pointInRect(
         p,
@@ -102,6 +117,7 @@ export function distToShapes(shapes: Shape[], p: Point): number {
   for (const s of shapes) {
     if (s.t === 'seg') best = Math.min(best, distToSegment(p, s.a, s.b));
     else if (s.t === 'rect') best = Math.min(best, pointInRect(p, s.a, s.b) && s.fill ? 0 : distToRectBorder(p, s.a, s.b));
+    else if (s.t === 'ellipse') best = Math.min(best, hitShape(s, p, 0) ? 0 : distToRectBorder(p, s.a, s.b));
     else if (s.t === 'text') best = Math.min(best, hitShape(s, p, 0) ? 0 : Infinity);
   }
   return best;

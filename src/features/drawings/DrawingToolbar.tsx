@@ -1,10 +1,13 @@
 import type { ReactNode } from 'react';
 import {
+  ArrowUpDown,
   ArrowUpRight,
+  Circle,
   GitCommitHorizontal,
   Layers,
   Lock,
   Magnet,
+  MessageSquare,
   Minus,
   MousePointer2,
   MoveUpRight,
@@ -17,8 +20,19 @@ import {
   Type,
   Undo2,
 } from 'lucide-react';
+import { cn } from '../../components/ui';
 import { DRAWING_KINDS, type DrawingKind, type MagnetMode } from '../../domain/drawings';
 import type { ActiveTool } from '../../store';
+import {
+  drawingToolbarButtonActiveClass,
+  drawingToolbarButtonBaseClass,
+  drawingToolbarButtonIdleClass,
+  drawingToolbarCountBadgeClass,
+  drawingToolbarDangerClass,
+  drawingToolbarDividerClass,
+  drawingToolbarMagnetDotClass,
+  drawingToolbarRailClass,
+} from './DrawingToolbar.tailwind';
 
 export interface DrawingToolbarProps {
   activeTool: ActiveTool;
@@ -43,36 +57,22 @@ const TOOL_META: Readonly<Record<DrawingKind, { label: string; icon: ReactNode }
   hline: { label: 'Horizontal Line', icon: <Minus size={16} /> },
   vline: { label: 'Vertical Line', icon: <SeparatorVertical size={16} /> },
   rect: { label: 'Rectangle', icon: <Square size={16} /> },
+  ellipse: { label: 'Ellipse', icon: <Circle size={16} /> },
   fib: { label: 'Fib Retracement', icon: <GitCommitHorizontal size={16} /> },
   arrow: { label: 'Arrow', icon: <ArrowUpRight size={16} /> },
   text: { label: 'Text Note', icon: <Type size={16} /> },
+  callout: { label: 'Price Callout', icon: <MessageSquare size={15} /> },
   measure: { label: 'Measure', icon: <Ruler size={16} /> },
+  pricerange: { label: 'Price Range', icon: <ArrowUpDown size={16} /> },
 };
 
-function toolButtonStyle(active: boolean, disabled = false): React.CSSProperties {
-  return {
-    width: 34,
-    height: 34,
-    borderRadius: 5,
-    border: 'none',
-    background: active ? 'rgba(41, 98, 255, 0.24)' : 'transparent',
-    color: disabled ? '#4b5263' : active ? '#5b9cf6' : '#b2b5be',
-    cursor: disabled ? 'not-allowed' : 'pointer',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    flexShrink: 0,
-  };
+function toolBtnClass(active: boolean, extra?: string) {
+  return cn(
+    drawingToolbarButtonBaseClass,
+    active ? drawingToolbarButtonActiveClass : drawingToolbarButtonIdleClass,
+    extra,
+  );
 }
-
-const dividerStyle: React.CSSProperties = {
-  width: 24,
-  height: 1,
-  background: '#2a2e39',
-  margin: '4px 0',
-  flexShrink: 0,
-};
 
 /** Vertical left drawing toolbar for cursor, all V2 drawing tools, magnet, sticky mode, and history. */
 export function DrawingToolbar({
@@ -92,37 +92,26 @@ export function DrawingToolbar({
   onToggleObjectTree,
 }: DrawingToolbarProps) {
   const magnetLabel =
-    magnetMode === 'off' ? 'Magnet: Off' : magnetMode === 'weak' ? 'Magnet: Weak OHLC' : 'Magnet: Strong OHLC';
+    magnetMode === 'off'
+      ? 'Magnet: Off (hold Ctrl to snap)'
+      : magnetMode === 'weak'
+        ? 'Magnet: Weak OHLC (hold Ctrl to bypass)'
+        : 'Magnet: Strong OHLC (hold Ctrl to bypass)';
 
   return (
-    <aside
-      aria-label="Drawing toolbar"
-      style={{
-        width: 46,
-        background: '#1e222d',
-        borderRight: '1px solid #2a2e39',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        padding: '8px 0',
-        gap: 3,
-        overflowY: 'auto',
-        flexShrink: 0,
-        userSelect: 'none',
-      }}
-    >
+    <aside aria-label="Drawing toolbar" className={drawingToolbarRailClass}>
       <button
         type="button"
         aria-label="Cursor (Esc)"
         aria-pressed={activeTool === 'cursor'}
         title="Cursor (Esc)"
         onClick={() => onSelectTool('cursor')}
-        style={toolButtonStyle(activeTool === 'cursor')}
+        className={toolBtnClass(activeTool === 'cursor')}
       >
         <MousePointer2 size={16} />
       </button>
 
-      <div style={dividerStyle} />
+      <div className={drawingToolbarDividerClass} />
 
       {DRAWING_KINDS.map((kind) => {
         const meta = TOOL_META[kind];
@@ -135,14 +124,14 @@ export function DrawingToolbar({
             aria-pressed={active}
             title={meta.label}
             onClick={() => onSelectTool(kind)}
-            style={toolButtonStyle(active)}
+            className={toolBtnClass(active)}
           >
             {meta.icon}
           </button>
         );
       })}
 
-      <div style={dividerStyle} />
+      <div className={drawingToolbarDividerClass} />
 
       <button
         type="button"
@@ -150,22 +139,10 @@ export function DrawingToolbar({
         aria-pressed={magnetMode !== 'off'}
         title={magnetLabel}
         onClick={onCycleMagnet}
-        style={toolButtonStyle(magnetMode !== 'off')}
+        className={toolBtnClass(magnetMode !== 'off')}
       >
         <Magnet size={16} />
-        {magnetMode === 'strong' && (
-          <span
-            style={{
-              position: 'absolute',
-              bottom: 3,
-              right: 3,
-              width: 5,
-              height: 5,
-              borderRadius: '50%',
-              background: '#ff9800',
-            }}
-          />
-        )}
+        {magnetMode === 'strong' && <span className={drawingToolbarMagnetDotClass} />}
       </button>
 
       <button
@@ -174,12 +151,12 @@ export function DrawingToolbar({
         aria-pressed={stayInDrawingMode}
         title={stayInDrawingMode ? 'Stay in drawing mode: On' : 'Stay in drawing mode: Off'}
         onClick={onToggleStayInDrawingMode}
-        style={toolButtonStyle(stayInDrawingMode)}
+        className={toolBtnClass(stayInDrawingMode)}
       >
         <Lock size={15} />
       </button>
 
-      <div style={dividerStyle} />
+      <div className={drawingToolbarDividerClass} />
 
       <button
         type="button"
@@ -187,7 +164,7 @@ export function DrawingToolbar({
         title="Undo (Ctrl+Z)"
         disabled={!canUndo}
         onClick={onUndo}
-        style={toolButtonStyle(false, !canUndo)}
+        className={toolBtnClass(false)}
       >
         <Undo2 size={15} />
       </button>
@@ -198,7 +175,7 @@ export function DrawingToolbar({
         title="Redo (Ctrl+Y)"
         disabled={!canRedo}
         onClick={onRedo}
-        style={toolButtonStyle(false, !canRedo)}
+        className={toolBtnClass(false)}
       >
         <Redo2 size={15} />
       </button>
@@ -209,30 +186,13 @@ export function DrawingToolbar({
         aria-pressed={objectTreeOpen}
         title={`Object Tree (${drawingCount})`}
         onClick={onToggleObjectTree}
-        style={toolButtonStyle(objectTreeOpen)}
+        className={toolBtnClass(objectTreeOpen)}
       >
         <Layers size={15} />
-        {drawingCount > 0 && (
-          <span
-            style={{
-              position: 'absolute',
-              top: 2,
-              right: 2,
-              fontSize: 9,
-              fontWeight: 600,
-              color: '#d1d4dc',
-              background: '#2a2e39',
-              borderRadius: 6,
-              padding: '0 3px',
-              lineHeight: '12px',
-            }}
-          >
-            {drawingCount}
-          </span>
-        )}
+        {drawingCount > 0 && <span className={drawingToolbarCountBadgeClass}>{drawingCount}</span>}
       </button>
 
-      <div style={{ marginTop: 'auto' }} />
+      <div className="mt-auto" />
 
       <button
         type="button"
@@ -240,10 +200,7 @@ export function DrawingToolbar({
         title="Clear all drawings on symbol"
         disabled={drawingCount === 0}
         onClick={onClearDrawings}
-        style={{
-          ...toolButtonStyle(false, drawingCount === 0),
-          color: drawingCount === 0 ? '#4b5263' : '#ef5350',
-        }}
+        className={toolBtnClass(false, drawingCount > 0 ? drawingToolbarDangerClass : undefined)}
       >
         <Trash2 size={15} />
       </button>

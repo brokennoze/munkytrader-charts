@@ -9,7 +9,11 @@ export const trendline = defineTool({
   geometry: (d, ctx) => {
     const [a, b] = d.anchors;
     if (!a || !b) return [];
-    return [{ t: 'seg', a: project(a, ctx), b: project(b, ctx) }];
+    const pa = project(a, ctx);
+    const pb = project(b, ctx);
+    const start = d.extendLeft ? extendRay(pb, pa, ctx.bounds) : pa;
+    const end = d.extendRight ? extendRay(pa, pb, ctx.bounds) : pb;
+    return [{ t: 'seg', a: start, b: end }];
   },
 });
 
@@ -23,7 +27,11 @@ export const ray = defineTool({
     if (!a || !b) return [];
     const pa = project(a, ctx);
     const pb = project(b, ctx);
-    return [{ t: 'seg', a: pa, b: extendRay(pa, pb, ctx.bounds) }];
+    const extLeft = d.extendLeft ?? false;
+    const extRight = d.extendRight ?? true;
+    const start = extLeft ? extendRay(pb, pa, ctx.bounds) : pa;
+    const end = extRight ? extendRay(pa, pb, ctx.bounds) : pb;
+    return [{ t: 'seg', a: start, b: end }];
   },
 });
 

@@ -15,8 +15,16 @@ export interface ToolDef {
   anchorsRequired: number;
   placementMode: PlacementMode;
   /** Pixel-space geometry used for BOTH rendering and hit-testing. */
-  geometry(d: Pick<Drawing, 'anchors' | 'text'>, ctx: ToolCtx): Shape[];
-  hitTest(d: Pick<Drawing, 'anchors' | 'text'>, p: Point, tol: number, ctx: ToolCtx): boolean;
+  geometry(
+    d: Pick<Drawing, 'anchors' | 'text' | 'extendLeft' | 'extendRight'>,
+    ctx: ToolCtx,
+  ): Shape[];
+  hitTest(
+    d: Pick<Drawing, 'anchors' | 'text' | 'extendLeft' | 'extendRight'>,
+    p: Point,
+    tol: number,
+    ctx: ToolCtx,
+  ): boolean;
   /** Draggable handle positions (one per anchor by default). */
   handles(d: Pick<Drawing, 'anchors'>, ctx: ToolCtx): Point[];
 }

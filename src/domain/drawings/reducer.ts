@@ -35,7 +35,12 @@ export interface DrawingState {
   defaultStyle: DrawingStyle;
 }
 
-export type DrawingPatch = Partial<Pick<Drawing, 'style' | 'text' | 'locked' | 'visible' | 'zIndex'>>;
+export type DrawingPatch = Partial<
+  Pick<
+    Drawing,
+    'anchors' | 'style' | 'text' | 'extendLeft' | 'extendRight' | 'locked' | 'visible' | 'zIndex'
+  >
+>;
 
 export type DrawingEvent =
   | { type: 'arm'; tool: DrawingKind; sticky?: boolean }

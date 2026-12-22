@@ -1,6 +1,6 @@
 import type { DrawingKind } from '../types';
 import { arrow, hline, ray, trendline, vline } from './lines';
-import { fib, measure, rect, text } from './shapes';
+import { callout, ellipse, fib, measure, pricerange, rect, text } from './shapes';
 import type { ToolDef } from './types';
 
 export const TOOL_REGISTRY: Record<DrawingKind, ToolDef> = {
@@ -9,10 +9,13 @@ export const TOOL_REGISTRY: Record<DrawingKind, ToolDef> = {
   hline,
   vline,
   rect,
+  ellipse,
   fib,
   arrow,
   text,
+  callout,
   measure,
+  pricerange,
 };
 
 export function getTool(kind: DrawingKind): ToolDef {

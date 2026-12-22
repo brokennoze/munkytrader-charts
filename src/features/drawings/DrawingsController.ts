@@ -24,6 +24,7 @@ export class DrawingsController {
   private readonly detach: () => void;
   private readonly cleanups: Array<() => void> = [];
   private readonly listeners = new Set<(s: DrawingState) => void>();
+  private lastAnchor: Anchor | null = null;
 
   private readonly adapter: ChartAdapter;
   private readonly readOnly: boolean;
@@ -119,6 +120,22 @@ export class DrawingsController {
     return m.type === 'selected' || m.type === 'dragging' ? m.id : null;
   }
 
+  private resolveCursor(): string {
+    const m = this.state.mode;
+    if (m.type === 'armed' || m.type === 'placing') return 'crosshair';
+    if (m.type === 'dragging') return 'grabbing';
+
+    const hit = m.type === 'hover' ? m.hit : m.type === 'selected' ? m.hover : null;
+    if (!hit) return '';
+    if (hit.part === 'handle') return 'move';
+
+    const drawing = this.state.drawings.find((d) => d.id === hit.id);
+    if (!drawing || drawing.locked) return 'pointer';
+    if (drawing.kind === 'hline') return 'ns-resize';
+    if (drawing.kind === 'vline') return 'ew-resize';
+    return 'grab';
+  }
+
   private render(): void {
     const m = this.state.mode;
     const drawings = [...this.state.drawings];
@@ -135,10 +152,21 @@ export class DrawingsController {
         createdAt: 0,
       });
     }
-    const hovered = m.type === 'hover' ? m.hit.id : m.type === 'selected' ? (m.hover?.id ?? null) : null;
+    const hovered =
+      m.type === 'hover' ? m.hit.id : m.type === 'selected' ? (m.hover?.id ?? null) : null;
     const scene: DrawingScene = { drawings, selectedId: this.selectedId(), hoveredId: hovered };
     this.primitive.setScene(scene);
-    this.adapter.setCursor(m.type === 'armed' || m.type === 'placing' ? 'crosshair' : hovered ? 'pointer' : '');
+    this.adapter.setCursor(this.resolveCursor());
+  }
+
+  private applyShiftConstrain(anchor: Anchor, ref: Anchor | undefined): Anchor {
+    if (!ref) return anchor;
+    const dx = Math.abs(this.adapter.timeToX(anchor.time) - this.adapter.timeToX(ref.time));
+    const dy = Math.abs(this.adapter.priceToY(anchor.price) - this.adapter.priceToY(ref.price));
+    if (dx >= dy) {
+      return { time: anchor.time, price: ref.price };
+    }
+    return { time: ref.time, price: anchor.price };
   }
 
   private anchorAt(e: PointerEvent, ignoreMagnet = false): Anchor | null {
@@ -149,19 +177,33 @@ export class DrawingsController {
     const price = this.adapter.yToPrice(y);
     if (!Number.isFinite(time) || !Number.isFinite(price)) return null;
     let a: Anchor = { time, price };
-    const mode: MagnetMode = e.ctrlKey || e.metaKey ? (this.magnet === 'off' ? 'weak' : 'off') : this.magnet;
-    if (!ignoreMagnet) {
+    const mode: MagnetMode =
+      e.ctrlKey || e.metaKey ? (this.magnet === 'off' ? 'weak' : 'off') : this.magnet;
+    if (!ignoreMagnet && mode !== 'off') {
       a = snapToOHLC(a, this.adapter.getBars(), this.adapter, mode);
       a = snapToAnchors(a, this.state.drawings, this.adapter, this.selectedId());
     }
+    if (e.shiftKey) {
+      const m = this.state.mode;
+      if (m.type === 'placing' && m.anchors.length > 0) {
+        a = this.applyShiftConstrain(a, m.anchors[m.anchors.length - 1]);
+      } else if (m.type === 'dragging' && m.part === 'handle') {
+        const orig = m.before.find((d) => d.id === m.id);
+        const otherIdx = m.index === 0 ? 1 : 0;
+        a = this.applyShiftConstrain(a, orig?.anchors[otherIdx]);
+      }
+    }
+    this.lastAnchor = a;
     return a;
   }
 
   private hitAt(e: PointerEvent): Hit | null {
     const rect = this.adapter.getElement().getBoundingClientRect();
     const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    const tol = e.pointerType === 'touch' ? 10 : 8;
-    return hitTestAll(this.state.drawings, this.selectedId(), p, this.ctx(), { tol });
+    const isTouch = e.pointerType === 'touch';
+    const tol = isTouch ? 12 : 9;
+    const handleTol = isTouch ? 16 : 12;
+    return hitTestAll(this.state.drawings, this.selectedId(), p, this.ctx(), { tol, handleTol });
   }
 
   private bind(): void {
@@ -175,28 +217,42 @@ export class DrawingsController {
       this.cleanups.push(() => el.removeEventListener(type, fn, capture));
     };
 
-    on('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      const anchor = this.anchorAt(e);
-      if (!anchor) return;
-      const hit = this.hitAt(e);
-      const m = this.state.mode;
-      const capture = m.type === 'armed' || m.type === 'placing' || hit !== null;
-      this.dispatch({ type: 'down', anchor, hit, now: Date.now() });
-      if (capture) {
-        e.stopPropagation();
-        el.setPointerCapture(e.pointerId);
-        this.adapter.setInteractive(false);
-      }
-    }, true);
+    on(
+      'pointerdown',
+      (e) => {
+        if (e.button !== 0) return;
+        const m = this.state.mode;
+        const hit = m.type === 'armed' || m.type === 'placing' ? null : this.hitAt(e);
+        const movingBody = hit !== null && hit.part === 'body';
+        const anchor = this.anchorAt(e, movingBody);
+        if (!anchor) return;
+
+        const capture = m.type === 'armed' || m.type === 'placing' || hit !== null;
+        this.dispatch({ type: 'down', anchor, hit, now: Date.now() });
+        if (capture) {
+          e.preventDefault();
+          e.stopPropagation();
+          el.setPointerCapture(e.pointerId);
+          this.adapter.setInteractive(false);
+        }
+      },
+      true,
+    );
 
     on('pointermove', (e) => {
-      const anchor = this.anchorAt(e);
-      if (anchor) this.dispatch({ type: 'move', anchor, hit: e.buttons ? null : this.hitAt(e) });
+      const m = this.state.mode;
+      // Never snap while moving an entire drawing body — keeps dragging silky smooth 1:1.
+      const ignoreMagnet = m.type === 'dragging' && m.part === 'body';
+      const anchor = this.anchorAt(e, ignoreMagnet);
+      if (anchor) {
+        this.dispatch({ type: 'move', anchor, hit: e.buttons ? null : this.hitAt(e) });
+      }
     });
 
     on('pointerup', (e) => {
-      const anchor = this.anchorAt(e);
+      const m = this.state.mode;
+      const ignoreMagnet = m.type === 'dragging' && m.part === 'body';
+      const anchor = this.anchorAt(e, ignoreMagnet) ?? this.lastAnchor;
       if (anchor) this.dispatch({ type: 'up', anchor, now: Date.now() });
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
       this.adapter.setInteractive(true);

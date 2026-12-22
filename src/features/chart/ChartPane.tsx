@@ -232,6 +232,38 @@ export function ChartPane({
         if (last) onPriceUpdateRef.current?.(normalizedSymbol, last.close);
         setLoadResult({ key: requestKey, status: 'ready', error: null });
 
+        let loadingOlder = false;
+        const offViewport = adapter.onViewportChange(() => {
+          if (cancelled || loadingOlder || sharedHistoryStore.isExhausted(normalizedSymbol, timeframe)) {
+            return;
+          }
+          const range = adapter.getVisibleLogicalRange?.();
+          if (!range || range.from > 60) return;
+
+          loadingOlder = true;
+          const prevRange = range;
+          void sharedHistoryStore
+            .loadOlder(normalizedSymbol, timeframe, abortCtrl.signal)
+            .then((added) => {
+              if (cancelled || added <= 0) return;
+              const expanded = sharedHistoryStore.peek(normalizedSymbol, timeframe);
+              if (!expanded) return;
+              adapter.setCandles(expanded, { fit: false });
+              adapter.setVisibleLogicalRange?.({
+                from: prevRange.from + added,
+                to: prevRange.to + added,
+              });
+              setCandles(expanded);
+              onCandlesChangeRef.current?.(expanded);
+            })
+            .catch(() => {
+              // Ignore transient scroll-back failures
+            })
+            .finally(() => {
+              loadingOlder = false;
+            });
+        });
+
         unsubTick = sharedSocketManager.subscribe(normalizedSymbol, (tick) => {
           if (cancelled) return;
           const updated = sharedHistoryStore.applyTick(normalizedSymbol, timeframe, tick);
@@ -243,6 +275,12 @@ export function ChartPane({
             onPriceUpdateRef.current?.(normalizedSymbol, latest.close);
           }
         });
+
+        const prevUnsub = unsubTick;
+        unsubTick = () => {
+          offViewport();
+          prevUnsub();
+        };
       })
       .catch((err: unknown) => {
         if (cancelled || isAbortError(err)) return;

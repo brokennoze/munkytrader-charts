@@ -10,7 +10,12 @@
     "preview": "vite preview",
     "test": "vitest run",
     "storybook": "storybook dev -p 6006",
-    "build-storybook": "storybook build"
+    "build-storybook": "storybook build",
+    "data:server": "node server/index.mjs",
+    "data:sync": "node server/sync.mjs",
+    "data:backfill": "node server/sync.mjs --backfill",
+    "data:status": "node server/sync.mjs --status",
+    "data:test": "node --test server/db.test.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
